@@ -10,6 +10,7 @@ public final class SystemCursorController {
 
     private let lock = NSRecursiveLock()
     private var hideCount = 0
+    private var displayHideCounts: [CGDirectDisplayID: Int] = [:]
     private var wantsHidden = false
     private var backgroundPropertyEnabled = false
     private var hiddenDisplayState: [DisplayState]?
@@ -165,10 +166,12 @@ public final class SystemCursorController {
         let displays = activeDisplayIDs()
         for display in displays {
             if CGDisplayHideCursor(display) == .success {
+                displayHideCounts[display, default: 0] += 1
                 hideCount += 1
             }
         }
         if hideCount == 0, CGDisplayHideCursor(CGMainDisplayID()) == .success {
+            displayHideCounts[CGMainDisplayID(), default: 0] += 1
             hideCount = 1
         }
         hiddenDisplayState = displayState()
@@ -188,20 +191,25 @@ public final class SystemCursorController {
         }
 
         enableBackgroundCursorChangesLocked()
-        if CGDisplayHideCursor(CGMainDisplayID()) == .success {
-            hideCount += 1
+        for display in activeDisplayIDs() {
+            if CGDisplayHideCursor(display) == .success {
+                displayHideCounts[display, default: 0] += 1
+                hideCount += 1
+            }
         }
     }
 
     private func drainHidesLocked() {
-        let count = hideCount
-        if count > 0 {
+        if hideCount > 0 {
             enableBackgroundCursorChangesLocked()
-            for _ in 0..<count {
-                CGDisplayShowCursor(CGMainDisplayID())
+            for (display, count) in displayHideCounts {
+                for _ in 0..<count {
+                    _ = CGDisplayShowCursor(display)
+                }
             }
         }
         hideCount = 0
+        displayHideCounts.removeAll(keepingCapacity: true)
         hiddenDisplayState = nil
         disableBackgroundCursorChangesLocked()
     }

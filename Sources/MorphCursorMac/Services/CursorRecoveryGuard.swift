@@ -184,14 +184,32 @@ public final class CursorRecoveryGuard {
         }
 
         let attempts = probe == nil ? 8 : 32
+        let displays = activeDisplayIDs()
         for _ in 0..<attempts {
-            _ = CGDisplayShowCursor(CGMainDisplayID())
+            for display in displays {
+                _ = CGDisplayShowCursor(display)
+            }
             if CursorVisibilitySPI.isVisible() == true {
                 break
             }
             usleep(20_000)
         }
         _ = CursorVisibilitySPI.setBackgroundCursorChangesEnabled(false)
+    }
+
+    private static func activeDisplayIDs() -> [CGDirectDisplayID] {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else {
+            return [CGMainDisplayID()]
+        }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        let status = displays.withUnsafeMutableBufferPointer { buffer in
+            CGGetActiveDisplayList(count, buffer.baseAddress, &count)
+        }
+        guard status == .success else {
+            return [CGMainDisplayID()]
+        }
+        return Array(displays.prefix(Int(count)))
     }
 
     private static func stringArgument(_ name: String, in arguments: [String]) -> String? {
