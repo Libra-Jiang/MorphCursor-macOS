@@ -282,46 +282,7 @@ final class UpdateService {
         guard let updater = locateUpdaterHelper() else {
             throw UpdateError.helperUnavailable
         }
-
-        var request = URLRequest(url: release.downloadURL)
-        request.setValue("MorphCursor-macOS-Updater", forHTTPHeaderField: "User-Agent")
-        let (temporaryURL, response) = try await session.download(for: request)
-        defer { try? fileManager.removeItem(at: temporaryURL) }
-        guard let http = response as? HTTPURLResponse,
-              http.statusCode == 200,
-              let finalURL = http.url else {
-            throw UpdateError.invalidAssetURL(response.url?.absoluteString ?? "")
-        }
-        try Self.validateDownloadURL(finalURL)
-
-        let values = try temporaryURL.resourceValues(forKeys: [.fileSizeKey])
-        let actualSize = Int64(values.fileSize ?? 0)
-        guard actualSize == release.size else {
-            throw UpdateError.sizeMismatch(expected: release.size, actual: actualSize)
-        }
-        let hash = try Self.sha256(of: temporaryURL)
-        guard hash.caseInsensitiveCompare(release.sha256) == .orderedSame else {
-            throw UpdateError.checksumMismatch
-        }
-
-        let stagingRoot = fileManager.temporaryDirectory
-            .appendingPathComponent("MorphCursor-Update-\(UUID().uuidString)", isDirectory: true)
-        try fileManager.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
-        guard run("/usr/bin/ditto", ["-x", "-k", temporaryURL.path, stagingRoot.path]) == 0 else {
-            throw UpdateError.extractionFailed
-        }
-        let stagedApp = stagingRoot.appendingPathComponent("MorphCursor.app", isDirectory: true)
-        guard fileManager.fileExists(atPath: stagedApp.path),
-              (try? stagedApp.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else {
-            throw UpdateError.invalidBundle("压缩包内没有唯一的 MorphCursor.app")
-        }
-        guard bundleValue("CFBundleIdentifier", in: stagedApp) == Self.expectedBundleIdentifier,
-              bundleValue("CFBundleShortVersionString", in: stagedApp) == release.version else {
-            throw UpdateError.invalidBundle("Bundle ID 或版本与发布标签不一致")
-        }
-        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedApp.path]) == 0 else {
-            throw UpdateError.signatureInvalid
-        }
+        let stagedApp = try await stageVerifiedApp(release)
 
         var arguments = [
             "--parent-pid", String(getpid()),
@@ -347,6 +308,55 @@ final class UpdateService {
             try process.run()
         } catch {
             throw UpdateError.processFailed(error.localizedDescription)
+        }
+    }
+
+    func stageVerifiedApp(_ release: UpdateRelease) async throws -> URL {
+        let fileManager = FileManager.default
+        var request = URLRequest(url: release.downloadURL)
+        request.setValue("MorphCursor-macOS-Updater", forHTTPHeaderField: "User-Agent")
+        let (temporaryURL, response) = try await session.download(for: request)
+        defer { try? fileManager.removeItem(at: temporaryURL) }
+        guard let http = response as? HTTPURLResponse,
+              http.statusCode == 200,
+              let finalURL = http.url else {
+            throw UpdateError.invalidAssetURL(response.url?.absoluteString ?? "")
+        }
+        try Self.validateDownloadURL(finalURL)
+
+        let values = try temporaryURL.resourceValues(forKeys: [.fileSizeKey])
+        let actualSize = Int64(values.fileSize ?? 0)
+        guard actualSize == release.size else {
+            throw UpdateError.sizeMismatch(expected: release.size, actual: actualSize)
+        }
+        let hash = try Self.sha256(of: temporaryURL)
+        guard hash.caseInsensitiveCompare(release.sha256) == .orderedSame else {
+            throw UpdateError.checksumMismatch
+        }
+
+        let stagingRoot = fileManager.temporaryDirectory
+            .appendingPathComponent("MorphCursor-Update-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
+        do {
+            guard run("/usr/bin/ditto", ["-x", "-k", temporaryURL.path, stagingRoot.path]) == 0 else {
+                throw UpdateError.extractionFailed
+            }
+            let stagedApp = stagingRoot.appendingPathComponent("MorphCursor.app", isDirectory: true)
+            guard fileManager.fileExists(atPath: stagedApp.path),
+                  (try? stagedApp.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else {
+                throw UpdateError.invalidBundle("压缩包内没有唯一的 MorphCursor.app")
+            }
+            guard bundleValue("CFBundleIdentifier", in: stagedApp) == Self.expectedBundleIdentifier,
+                  bundleValue("CFBundleShortVersionString", in: stagedApp) == release.version else {
+                throw UpdateError.invalidBundle("Bundle ID 或版本与发布标签不一致")
+            }
+            guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedApp.path]) == 0 else {
+                throw UpdateError.signatureInvalid
+            }
+            return stagedApp
+        } catch {
+            try? fileManager.removeItem(at: stagingRoot)
+            throw error
         }
     }
 
@@ -440,16 +450,31 @@ final class UpdateService {
 
 enum UpdateCLI {
     static func runIfRequested(arguments: [String] = CommandLine.arguments) -> Int32? {
-        guard arguments.contains("--check-updates") else {
+        let verifyDownload = arguments.contains("--verify-update-download")
+        let installUpdate = arguments.contains("--install-update")
+        guard arguments.contains("--check-updates") || verifyDownload || installUpdate else {
             return nil
         }
         let semaphore = DispatchSemaphore(value: 0)
-        let current = Diagnostics.currentVersion
+        let current = verifyDownload ? "0.0.0" : Diagnostics.currentVersion
         var exitCode: Int32 = 1
         Task.detached {
             do {
                 let service = UpdateService()
                 if let release = try await service.checkForUpdates(currentVersion: current) {
+                    var verifiedPath = ""
+                    if installUpdate {
+                        try await service.downloadAndInstall(
+                            release,
+                            currentVersion: current
+                        )
+                    } else if verifyDownload {
+                        let stagedApp = try await service.stageVerifiedApp(release)
+                        verifiedPath = stagedApp.path
+                        try? FileManager.default.removeItem(
+                            at: stagedApp.deletingLastPathComponent()
+                        )
+                    }
                     let payload: [String: Any] = [
                         "current": current,
                         "available": true,
@@ -459,7 +484,10 @@ enum UpdateCLI {
                         "size": release.size,
                         "sha256": release.sha256,
                         "downloadURL": release.downloadURL.absoluteString,
-                        "releaseURL": release.releaseURL.absoluteString
+                        "releaseURL": release.releaseURL.absoluteString,
+                        "downloadVerified": verifyDownload,
+                        "verifiedStagedApp": verifiedPath,
+                        "installerLaunched": installUpdate
                     ]
                     let data = try JSONSerialization.data(
                         withJSONObject: payload,

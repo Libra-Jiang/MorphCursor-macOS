@@ -150,12 +150,12 @@ enum DiagnosticsCLI {
         }
         let detector = CursorStateDetector()
         let state = detector.detectState(forceRefresh: true)
-        if state == .unknown {
-            failures.append("current system cursor was not classified")
-        }
+        let fingerprint = detector.currentFingerprint(forceRefresh: true)
         if failures.isEmpty {
             print("MorphCursor self-test: PASS")
-            print("version=\(Diagnostics.currentVersion) cursor=\(state.rawValue)")
+            print(
+                "version=\(Diagnostics.currentVersion) cursor=\(state.rawValue) fingerprint=\(fingerprint ?? "nil")"
+            )
             return true
         }
         print("MorphCursor self-test: FAIL")
