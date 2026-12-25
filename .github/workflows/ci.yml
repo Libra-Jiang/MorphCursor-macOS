@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test, build, and sign app bundle
+        run: ./scripts/build-app.sh
+
+      - name: Verify architectures and signature
+        run: |
+          set -euo pipefail
+          test "$(lipo -archs dist/MorphCursor.app/Contents/MacOS/MorphCursor)" = "arm64"
+          test "$(lipo -archs dist/MorphCursor.app/Contents/Helpers/MorphCursorUpdater)" = "arm64"
+          codesign --verify --deep --strict dist/MorphCursor.app
+          plutil -lint dist/MorphCursor.app/Contents/Info.plist
+
+      - name: Package release archive
+        run: bash scripts/package-release.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MorphCursor-macOS
+          path: |
+            dist/MorphCursor-*-macos-arm64.zip
+            dist/SHA256SUMS.txt
+            dist/previews/*.png

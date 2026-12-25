@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh_CN</string>
+    <key>CFBundleDisplayName</key>
+    <string>MorphCursor</string>
+    <key>CFBundleExecutable</key>
+    <string>MorphCursor</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.librajiang.MorphCursor</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>MorphCursor</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSAccessibilityUsageDescription</key>
+    <string>MorphCursor 使用辅助功能权限读取鼠标下的界面类型，并响应任意按键来结束“寻找指针”动画。不会记录按键或读取文档内容。</string>
+    <key>NSInputMonitoringUsageDescription</key>
+    <string>MorphCursor 监听全局鼠标与按键按下事件，以便立即结束“寻找指针”动画。不会记录输入内容。</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 Libra-Jiang. macOS port derived from MorphCursor v7.3.4 (MIT).</string>
+</dict>
+</plist>

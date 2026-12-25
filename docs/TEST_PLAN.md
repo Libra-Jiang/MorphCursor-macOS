@@ -1,0 +1,66 @@
+# 测试与验收
+
+## 自动化
+
+```sh
+swift run -c release CoreTests
+swift run -c release RenderingTests
+swift build -c release
+./scripts/build-app.sh
+dist/MorphCursor.app/Contents/MacOS/MorphCursor --self-test
+dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
+```
+
+`CoreTests` 包含 26 组断言：
+
+- 设置默认值、夹取、旧版本迁移与持久化。
+- 颜色模式与 Alpha 保留。
+- 四预设目录、独立配置与恢复。
+- 主题 schema v1 导入导出与错误处理。
+- 弹簧、视觉惯性、锚定拖拽、径向拉伸与帧节流。
+- 左/中/右键绑定、共享释放、按压与回弹。
+- 摇晃检测、折返/画圈拒绝、果冻、星星时序、变帧与点击收回。
+- 系统光标缩放与保护界面分类。
+
+`RenderingTests` 生成 `dist/previews/*.png` 并断言：
+
+- 四预设均能绘制且视觉不同。
+- 15 种状态与手型链接完整。
+- 四预设的按键按压/回弹。
+- 12 组语义过渡中途帧与折返。
+- 摇晃放大、星星、点击收回。
+- 五种颜色模式、Alpha 与诊断叠层。
+- 锚定与径向惯性形变。
+
+## 本机实机验收
+
+环境：macOS 27.2.1（26B131），Apple M5 Pro，ARM64，Swift 6.4.2。
+
+已执行：
+
+1. `./scripts/build-app.sh`：核心测试、渲染测试、release 构建、图标生成、嵌入更新器、ad-hoc 签名与 `codesign --verify --deep --strict` 通过。
+2. `MorphCursor --self-test`：更新解析、下载白名单、设置与当前光标分类通过。
+3. `MorphCursor --diagnostics`：识别 Arrow 光标指纹、ARM64、后台光标控制可用、会话交互状态正常。
+4. 启动 `.app`：设置窗口、菜单栏图标、覆盖层与原生光标隐藏正常。
+5. 截取窗口与全屏画面：五类设置页、四预设、实时预览、交互试验场、覆盖层主题箭头与文本工字梁正常。
+6. 退出后恢复原生光标，guard 子进程退出，无残留进程。
+
+## 发布前检查
+
+- `git status` 仅含预期文件，无构建缓存、日志、个人配置或临时截图。
+- `Resources/Info.plist` 版本与标签 `v<版本>` 一致。
+- `dist/MorphCursor-<版本>-macos-arm64.zip` 通过 `unzip -tq` 与 `SHA256SUMS.txt` 校验。
+- `dist/MorphCursor.app` 与内嵌 `MorphCursorUpdater` 均为 ARM64 且签名有效。
+- GitHub Actions CI 与 Release 工作流在 macOS ARM64 runner 上通过。
+- 更新器至少完成一次本地替换/回滚测试；发布后验证 `releases/latest` 能被 `UpdateService` 解析。
+
+## 手工探索项
+
+- 连续移动、急停、快速换向与点击时热点是否准确。
+- 链接 / 文本 / 禁止 / 缩放 / 帮助状态切换是否连续。
+- 摇晃 1.2 秒后星星与收回；点击或任意按键立即打断。
+- 关闭设置后继续在后台运行；⌃⌥M 暂停与继续。
+- Dock、菜单栏、Spotlight、Control Center、Mission Control 与应用切换器上的主题指针。
+- 全屏视频或游戏自动避让；关闭开关后恢复动画。
+- 多显示器不同缩放、跨屏移动与休眠唤醒。
+- 主题导入导出、登录启动、单实例唤醒、退出恢复与异常退出恢复。

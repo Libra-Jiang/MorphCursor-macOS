@@ -1,0 +1,13 @@
+MorphCursor macOS is a native Swift/AppKit port derived from MorphCursor
+v7.3.4 by WinterKk2 and MorphCursor contributors:
+
+https://github.com/WinterKk2/MorphCursor/tree/v7.3.4
+
+The upstream project is distributed under the MIT License. Its license text
+is preserved in LICENSE. The macOS implementation ports the upstream cursor
+presets, motion physics, theme format, click feedback, shake-to-find logic
+and renderer geometry to Swift and CoreGraphics, and replaces Windows-only
+system integration with AppKit and macOS public APIs.
+
+Upstream source commit:
+dd0191e04771054b679ac56a312c10fbdd559650
