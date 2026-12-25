@@ -279,7 +279,7 @@ final class AppModel: ObservableObject {
     func exportTheme(to url: URL) throws {
         let text = CursorThemeCodec.serialize(
             settings,
-            name: "\(settings.preset.rawValue) Custom"
+            name: "\(Self.displayName(for: settings.preset)) Custom"
         )
         try text.write(to: url, atomically: true, encoding: .utf8)
         statusMessage = "主题已导出：\(url.lastPathComponent)"
@@ -347,7 +347,7 @@ final class AppModel: ObservableObject {
         case .vibeMinimal: return "V 形指针"
         case .neonTrail: return "切角箭头"
         case .softDot: return "柔和圆点"
-        case .windowsClassic: return "Windows 经典"
+        case .windowsClassic: return "经典箭头"
         }
     }
 }

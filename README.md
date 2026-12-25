@@ -12,7 +12,7 @@ MorphCursor for macOS 是 [WinterKk2/MorphCursor v7.3.4](https://github.com/Wint
 
 ## 功能
 
-- **四套可调预设**：V 形指针（`VibeMinimal`）、切角箭头（`NeonTrail`）、柔和圆点（`SoftDot`）、Windows 经典（`WindowsClassic`）。每套分别保存尺寸、配色、描边、链接样式和运动参数。
+- **四套可调预设**：V 形指针（`VibeMinimal`）、切角箭头（`NeonTrail`）、柔和圆点（`SoftDot`）、经典箭头（界面名称；内部 ID `WindowsClassic` 沿用上游以兼容 v7.3.4 主题）。每套分别保存尺寸、配色、描边、链接样式和运动参数。
 - **15 种指针形态**：箭头、链接圆环 / 手型、文本、准星、等待、后台启动、禁止、移动、水平 / 垂直 / 双向缩放、向上、帮助，并支持连续语义变形。
 - **独立按键动效**：左 / 中 / 右键可分别绑定 `Primary`、`Squeeze`、`Secondary` 或 `None`；共享动作在最后一个按键松开后回弹；回弹势能 0–4×，点击热点吸附。
 - **指针配色**：主色、描边色、按键动效色；支持原色、RGB 反色、内外互换、黑底白边、白底黑边，以及 `#AARRGGBB` Alpha 通道。
@@ -21,7 +21,7 @@ MorphCursor for macOS 是 [WinterKk2/MorphCursor v7.3.4](https://github.com/Wint
 - **macOS 集成**：点击穿透高层级覆盖层、多屏定位、隐藏 / 恢复原生光标、⌃⌥M 暂停、菜单栏、登录启动、全屏避让、系统界面主题指针、性能诊断、单实例与异常恢复子进程。
 - **主题与更新**：兼容上游 schema v1 主题 JSON；支持检查 GitHub 正式版、SHA-256 校验、原地更新、失败回滚，以及更新后离线显示本版变化。
 
-![MorphCursor 设置界面](docs/assets/settings-buttons.png)
+![MorphCursor 设置界面](docs/assets/settings-appearance.png)
 
 ## 系统要求
 

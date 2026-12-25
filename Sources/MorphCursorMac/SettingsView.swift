@@ -157,102 +157,104 @@ struct SettingsView: View {
     }
 
     private var previewCard: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.925, green: 0.943, blue: 0.918),
-                            Color(red: 0.843, green: 0.878, blue: 0.839)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            Ellipse()
-                .fill(Color(red: 0.906, green: 0.737, blue: 0.592).opacity(0.72))
-                .frame(width: 68, height: 68)
-                .offset(x: 104, y: -82)
-            Ellipse()
-                .fill(Color(red: 0.749, green: 0.812, blue: 0.737).opacity(0.7))
-                .frame(width: 330, height: 140)
-                .offset(x: -42, y: 118)
-            Ellipse()
-                .fill(Color(red: 0.49, green: 0.62, blue: 0.55).opacity(0.48))
-                .frame(width: 360, height: 120)
-                .offset(x: 44, y: 162)
-
-            VStack(spacing: 0) {
-                HStack {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color(red: 0.376, green: 0.506, blue: 0.431))
-                            .frame(width: 7, height: 7)
-                        Text(model.selectedPage == .finder ? "寻找指针预览" : "实时预览")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color(red: 0.263, green: 0.322, blue: 0.282))
-                    }
-                    Spacer()
-                    if model.selectedPage == .finder {
-                        Text("\(String(format: "%.1f", finderPreview.shownZoom))×")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Warm.pineDeep)
-                    } else {
-                        Text(AppModel.displayName(for: model.settings.preset))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color(red: 0.345, green: 0.4, blue: 0.36))
-                    }
+        VStack(spacing: 0) {
+            HStack {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color(red: 0.376, green: 0.506, blue: 0.431))
+                        .frame(width: 7, height: 7)
+                    Text(model.selectedPage == .finder ? "寻找指针预览" : "实时预览")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.263, green: 0.322, blue: 0.282))
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 13)
-
-                Spacer(minLength: 0)
-
+                Spacer()
                 if model.selectedPage == .finder {
-                    FinderPreviewView(settings: model.settings, model: finderPreview)
-                        .frame(height: 188)
-                        .padding(.horizontal, 16)
+                    Text("\(String(format: "%.1f", finderPreview.shownZoom))×")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Warm.pineDeep)
                 } else {
-                    PointerPreviewView(
-                        settings: model.settings,
-                        large: true,
-                        model: pointerPreview
-                    )
-                    .frame(height: 178)
-                    .padding(.horizontal, 12)
-                }
-
-                Spacer(minLength: 0)
-
-                if model.selectedPage == .finder {
-                    HStack(spacing: 8) {
-                        Button {
-                            finderPreview.play(fast: false)
-                        } label: {
-                            Label("轻甩预览", systemImage: "play.fill")
-                        }
-                        .buttonStyle(WarmSecondaryButtonStyle(compact: true))
-                        Button {
-                            finderPreview.play(fast: true)
-                        } label: {
-                            Label("快甩预览", systemImage: "forward.fill")
-                        }
-                        .buttonStyle(WarmSecondaryButtonStyle(compact: true))
-                    }
-                    .padding(.bottom, 14)
-                    .disabled(!model.settings.finderEnabled)
-                    .opacity(model.settings.finderEnabled ? 1 : 0.45)
-                } else {
-                    HStack(spacing: 6) {
-                        previewButton("左键", button: 0)
-                        previewButton("中键", button: 1)
-                        previewButton("右键", button: 2)
-                    }
-                    .padding(.bottom, 14)
+                    Text(AppModel.displayName(for: model.settings.preset))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color(red: 0.345, green: 0.4, blue: 0.36))
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 13)
+
+            Spacer(minLength: 0)
+
+            if model.selectedPage == .finder {
+                FinderPreviewView(settings: model.settings, model: finderPreview)
+                    .frame(height: 188)
+                    .padding(.horizontal, 16)
+            } else {
+                PointerPreviewView(
+                    settings: model.settings,
+                    large: true,
+                    model: pointerPreview
+                )
+                .frame(height: 178)
+                .padding(.horizontal, 12)
+            }
+
+            Spacer(minLength: 0)
+
+            if model.selectedPage == .finder {
+                HStack(spacing: 8) {
+                    Button {
+                        finderPreview.play(fast: false)
+                    } label: {
+                        Label("轻甩预览", systemImage: "play.fill")
+                    }
+                    .buttonStyle(WarmSecondaryButtonStyle(compact: true))
+                    Button {
+                        finderPreview.play(fast: true)
+                    } label: {
+                        Label("快甩预览", systemImage: "forward.fill")
+                    }
+                    .buttonStyle(WarmSecondaryButtonStyle(compact: true))
+                }
+                .padding(.bottom, 14)
+                .disabled(!model.settings.finderEnabled)
+                .opacity(model.settings.finderEnabled ? 1 : 0.45)
+            } else {
+                HStack(spacing: 6) {
+                    previewButton("左键", button: 0)
+                    previewButton("中键", button: 1)
+                    previewButton("右键", button: 2)
+                }
+                .padding(.bottom, 14)
+            }
         }
+        .frame(maxWidth: .infinity)
         .frame(height: 278)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.925, green: 0.943, blue: 0.918),
+                                Color(red: 0.843, green: 0.878, blue: 0.839)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                Ellipse()
+                    .fill(Color(red: 0.906, green: 0.737, blue: 0.592).opacity(0.72))
+                    .frame(width: 68, height: 68)
+                    .offset(x: 104, y: -82)
+                Ellipse()
+                    .fill(Color(red: 0.749, green: 0.812, blue: 0.737).opacity(0.7))
+                    .frame(width: 330, height: 140)
+                    .offset(x: -42, y: 118)
+                Ellipse()
+                    .fill(Color(red: 0.49, green: 0.62, blue: 0.55).opacity(0.48))
+                    .frame(width: 360, height: 120)
+                    .offset(x: 44, y: 162)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
@@ -325,6 +327,7 @@ struct SettingsView: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var pagePane: some View {

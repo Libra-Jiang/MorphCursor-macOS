@@ -24,6 +24,8 @@
 | 形态过渡速度、回弹速度、尺寸、描边 | 已对齐 | 设置页与 `CursorSettings.normalize` |
 | 诊断叠层 | 已对齐 | 帧率、更新耗时、状态与预设；字体以 Helvetica Neue 替代 Segoe UI |
 
+> 上游预设 `WindowsClassic` / 基础形态 `WindowsArrow` 在 macOS 界面中显示为「经典箭头」，内部 ID 保持不变以兼容 v7.3.4 主题 JSON。
+
 ## 寻找指针
 
 | 上游能力 | 状态 | macOS 实现与证据 |
