@@ -37,6 +37,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var hotKeyAvailable = true
     @Published private(set) var accessibilityTrusted = false
     @Published private(set) var inputMonitoringTrusted = false
+    @Published private(set) var accessibilityTCCGranted = false
+    @Published private(set) var inputMonitoringTCCGranted = false
 
     let store: SettingsStore
     let updateService: UpdateService
@@ -48,7 +50,8 @@ final class AppModel: ObservableObject {
     var onCursorEnabledChanged: ((Bool) -> Void)?
     var onInstallReady: (() -> Void)?
     var startupSetter: ((Bool) throws -> Void)?
-    var onOpenPermissions: (() -> Void)?
+    var onOpenPermissions: ((PermissionKind) -> Void)?
+    var onRefreshPermissions: (() -> Void)?
     var onShowReleaseNotes: ((String) -> Void)?
 
     init(store: SettingsStore = SettingsStore()) {
@@ -202,14 +205,22 @@ final class AppModel: ObservableObject {
 
     func updatePermissionState(
         accessibility: Bool,
-        inputMonitoring: Bool
+        inputMonitoring: Bool,
+        accessibilityTCC: Bool,
+        inputMonitoringTCC: Bool
     ) {
         accessibilityTrusted = accessibility
         inputMonitoringTrusted = inputMonitoring
+        accessibilityTCCGranted = accessibilityTCC
+        inputMonitoringTCCGranted = inputMonitoringTCC
     }
 
-    func requestPermissions() {
-        onOpenPermissions?()
+    func requestPermissions(_ kind: PermissionKind = .accessibility) {
+        onOpenPermissions?(kind)
+    }
+
+    func refreshPermissions() {
+        onRefreshPermissions?()
     }
 
     func checkForUpdates(userInitiated: Bool = true) async {

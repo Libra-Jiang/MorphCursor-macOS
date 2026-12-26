@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activationObserver: NSObjectProtocol?
     private var autoUpdateTask: Task<Void, Never>?
     private var smokeTestTask: Task<Void, Never>?
+    private var permissionTimer: Timer?
 
     init(arguments: [String]) {
         self.arguments = arguments
@@ -76,6 +77,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         refreshPermissions()
+        let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.settingsWindow.isWindowVisible else {
+                    return
+                }
+                self.refreshPermissions()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
         model.scheduleInitialSave()
         model.scheduleAutoUpdateTimer()
         if model.autoUpdateEnabled {
@@ -89,6 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         autoUpdateTask?.cancel()
         smokeTestTask?.cancel()
+        permissionTimer?.invalidate()
+        permissionTimer = nil
         if let activationObserver {
             NotificationCenter.default.removeObserver(activationObserver)
         }
@@ -143,8 +156,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 )
             }
         }
-        model.onOpenPermissions = { [weak self] in
-            self?.openPermissions()
+        model.onOpenPermissions = { [weak self] kind in
+            self?.openPermissions(kind)
+        }
+        model.onRefreshPermissions = { [weak self] in
+            self?.refreshPermissions()
         }
         model.onShowReleaseNotes = { [weak self] markdown in
             self?.releaseNotesWindow.show(
@@ -174,37 +190,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshPermissions() {
-        let accessibility = AXIsProcessTrusted()
-        let inputMonitoring = CGPreflightListenEventAccess()
+        let probe = PermissionProbe.probe()
         model.updatePermissionState(
-            accessibility: accessibility,
-            inputMonitoring: inputMonitoring
+            accessibility: probe.accessibilityRuntime,
+            inputMonitoring: probe.inputMonitoringRuntime,
+            accessibilityTCC: probe.accessibilityTCC,
+            inputMonitoringTCC: probe.inputMonitoringTCC
         )
-        if inputMonitoring {
+        if probe.inputMonitoringRuntime {
             overlay.refreshKeyboardMonitoring()
         }
     }
 
-    private func openPermissions() {
-        if !AXIsProcessTrusted() {
-            let options = [
-                kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true
-            ] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
+    private func openPermissions(_ kind: PermissionKind = .accessibility) {
+        switch kind {
+        case .accessibility:
+            if !AXIsProcessTrusted() {
+                let options = [
+                    kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true
+                ] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(options)
+            }
+        case .inputMonitoring:
+            if !CGPreflightListenEventAccess() {
+                _ = CGRequestListenEventAccess()
+            }
         }
-        if !CGPreflightListenEventAccess() {
-            _ = CGRequestListenEventAccess()
-        }
-        let pane: String
-        if !AXIsProcessTrusted() {
-            pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        } else {
-            pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
-        }
-        if let url = URL(string: pane) {
-            NSWorkspace.shared.open(url)
-        }
+        NSWorkspace.shared.open(kind.settingsURL)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.refreshPermissions()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
             self?.refreshPermissions()
         }
     }

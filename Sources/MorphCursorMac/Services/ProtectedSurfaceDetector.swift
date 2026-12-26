@@ -115,6 +115,22 @@ public struct ProtectedSurfaceDetector {
         let windows = CGWindowSnapshot.onScreenWindows()
         let mainArea = max(CGWindowSnapshot.mainDisplayBounds.width * CGWindowSnapshot.mainDisplayBounds.height, 1)
 
+        if let screenshot = windows.first(where: {
+            isScreenshotUI($0)
+                && $0.alpha > 0.01
+                && $0.layer >= 100
+        }) {
+            return ProtectedSurfaceInfo(
+                kind: .screenshotUI,
+                ownerName: screenshot.ownerName,
+                bundleIdentifier: screenshot.bundleIdentifier,
+                ownerPID: screenshot.ownerPID,
+                layer: screenshot.layer,
+                bounds: screenshot.bounds,
+                windowNumber: screenshot.windowNumber
+            )
+        }
+
         for window in windows {
             guard window.alpha > 0.01,
                   window.ownerPID != getpid(),
@@ -183,9 +199,7 @@ public struct ProtectedSurfaceDetector {
             return session.isScreenLocked ? .lockScreen : .loginWindow
         }
 
-        if bundle == "com.apple.screencaptureui"
-            || owner == "screenshot"
-            || owner == "截屏" {
+        if isScreenshotUI(window), window.layer >= 100 {
             return .screenshotUI
         }
 
@@ -211,6 +225,22 @@ public struct ProtectedSurfaceDetector {
 
         return nil
     }
+
+    private func isScreenshotUI(_ window: CGWindowRecord) -> Bool {
+        let bundle = window.bundleIdentifier?.lowercased() ?? ""
+        let owner = window.ownerName.lowercased()
+        return Self.screenshotBundleIdentifiers.contains(bundle)
+            || owner.contains("screenshot")
+            || owner.contains("screencapture")
+            || owner.contains("截屏")
+            || owner.contains("截圖")
+    }
+
+    private static let screenshotBundleIdentifiers: Set<String> = [
+        "com.apple.screencaptureui",
+        "com.apple.controls.screenshot",
+        "com.apple.screenshot.launcher"
+    ]
 }
 
 enum SystemSurfaceClassifier {
@@ -222,6 +252,8 @@ enum SystemSurfaceClassifier {
         "com.apple.loginwindow",
         "com.apple.systemuiserver",
         "com.apple.screencaptureui",
+        "com.apple.controls.screenshot",
+        "com.apple.screenshot.launcher",
         "com.apple.windowmanager"
     ]
 
@@ -233,6 +265,8 @@ enum SystemSurfaceClassifier {
         "loginwindow",
         "systemuiserver",
         "screenshot",
+        "screenshotcontrols",
+        "screencaptureui",
         "window server",
         "windowserver",
         "windowmanager"

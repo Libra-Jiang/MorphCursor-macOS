@@ -15,6 +15,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         super.init()
     }
 
+    var isWindowVisible: Bool {
+        window?.isVisible == true
+    }
+
     func show(page: SettingsPage? = nil) {
         if let page {
             model.selectedPage = page

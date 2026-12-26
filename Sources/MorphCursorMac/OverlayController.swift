@@ -68,6 +68,8 @@ final class OverlayController {
     private var isIdle = false
     private var settledSince: CFTimeInterval = 0
     private var pendingFinderInterrupt = false
+    private var screenshotYieldUntil: CFTimeInterval = 0
+    private var screenshotYieldActive = false
     private var currentAnchor: CGFloat = 160
     private var fullscreenActive = false
     private var protectedSurface: ProtectedSurfaceInfo?
@@ -234,6 +236,7 @@ final class OverlayController {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
+        panel.sharingType = .none
         panel.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1)
         panel.collectionBehavior = [
             .canJoinAllSpaces,
@@ -272,7 +275,17 @@ final class OverlayController {
 
     private func handleInputEvent(_ event: GlobalInputEvent) {
         switch event {
-        case .keyDown, .mouseDown, .mouseDragged:
+        case .keyDown(let keyCode, let modifiers):
+            if [20, 21, 23].contains(keyCode)
+                && modifiers.contains(.command)
+                && modifiers.contains(.shift) {
+                beginScreenshotYield()
+            }
+            if finder.frame.active && !finder.frame.retracting {
+                pendingFinderInterrupt = true
+            }
+            wake()
+        case .mouseDown, .mouseDragged:
             if finder.frame.active && !finder.frame.retracting {
                 pendingFinderInterrupt = true
             }
@@ -282,6 +295,16 @@ final class OverlayController {
         case .keyUp, .modifiersChanged:
             break
         }
+    }
+
+    private func beginScreenshotYield() {
+        screenshotYieldUntil = CACurrentMediaTime() + 2.5
+        finder.reset()
+        pendingFinderInterrupt = false
+        hideOverlayAndRestoreNative()
+        lastSnapshot = nil
+        resetFollowOnResume = true
+        wake()
     }
 
     private func tick() {
@@ -335,6 +358,22 @@ final class OverlayController {
                 environmentChanged = true
             }
             lastFullscreenCheck = now
+        }
+
+        let screenshotActive = protectedSurface?.kind == .screenshotUI
+            || now < screenshotYieldUntil
+        if screenshotActive {
+            screenshotYieldActive = true
+            hideOverlayAndRestoreNative()
+            lastSnapshot = snapshot
+            previousLeft = snapshot.leftButtonDown
+            previousRight = snapshot.rightButtonDown
+            previousMiddle = snapshot.middleButtonDown
+            return
+        }
+        if screenshotYieldActive {
+            screenshotYieldActive = false
+            environmentChanged = true
         }
 
         if environmentChanged {

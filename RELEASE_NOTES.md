@@ -1,4 +1,10 @@
-# MorphCursor macOS v1.0.3
+# MorphCursor macOS v1.0.4
+
+## v1.0.4
+
+- **权限设置** 适配 macOS 27“设备控制和数据访问”新名称；为辅助功能与输入监控分别提供直达按钮，实时轮询状态，并在 TCC 已开启但当前 ad-hoc 签名未被确认时显示明确提示。
+- **截图兼容** 覆盖层 `sharingType = .none`，不参与屏幕捕获；识别 `com.apple.controls.screenshot` 截图工具窗口与 ⌘⇧3/4/5 热键，截图期间恢复原生光标、退出后自动恢复主题指针。
+- **数字选窗** 截图工具激活期间不再隐藏原生光标，数字序号选择窗口时鼠标保持可见。
 
 ## v1.0.3
 
@@ -39,7 +45,7 @@ macOS 没有 Win32 `SetSystemCursor`、UIAccess 或安全桌面的公开等价�
 
 ## 安装
 
-1. 下载 `MorphCursor-1.0.3-macos-arm64.zip` 并解压。
+1. 下载 `MorphCursor-1.0.4-macos-arm64.zip` 并解压。
 2. 将 `MorphCursor.app` 移到 `/Applications`。
 3. 首次打开后，在菜单栏图标中选择“辅助功能与输入监控…”，按提示授权。
 4. 使用 `⌃⌥M` 随时暂停或继续动画；退出菜单项会恢复原生指针。

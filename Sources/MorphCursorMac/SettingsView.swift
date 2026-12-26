@@ -802,24 +802,47 @@ struct SettingsView: View {
                             .foregroundStyle(Warm.muted)
                     }
                     Spacer()
-                    Button("打开权限设置…") {
-                        model.requestPermissions()
+                    Button("刷新状态") {
+                        model.refreshPermissions()
                     }
                     .buttonStyle(WarmSecondaryButtonStyle(compact: true))
                 }
                 PermissionStatusRow(
-                    title: "辅助功能",
-                    detail: "AX 命中测试与全局按键监听",
-                    granted: model.accessibilityTrusted
+                    title: PermissionKind.accessibility.title,
+                    detail: PermissionKind.accessibility.detail,
+                    granted: model.accessibilityTrusted,
+                    tccGranted: model.accessibilityTCCGranted,
+                    actionTitle: PermissionKind.accessibility.actionTitle,
+                    action: {
+                        model.requestPermissions(.accessibility)
+                    }
                 )
+                if model.accessibilityTCCGranted && !model.accessibilityTrusted {
+                    Text("系统设置中的开关已开启，但当前版本签名尚未被 macOS 重新确认。请关闭再开启开关（需触控 ID/密码），或点“−”移除后重新添加 MorphCursor。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Warm.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 PermissionStatusRow(
-                    title: "输入监控",
-                    detail: "立即响应任意按键与点击",
-                    granted: model.inputMonitoringTrusted
+                    title: PermissionKind.inputMonitoring.title,
+                    detail: PermissionKind.inputMonitoring.detail,
+                    granted: model.inputMonitoringTrusted,
+                    tccGranted: model.inputMonitoringTCCGranted,
+                    actionTitle: PermissionKind.inputMonitoring.actionTitle,
+                    action: {
+                        model.requestPermissions(.inputMonitoring)
+                    }
                 )
-                Text("未授权时，基础动画、覆盖层、菜单栏与 ⌃⌥M 热键仍可工作；点击和按键打断可能延迟。")
+                if !model.inputMonitoringTCCGranted {
+                    Text("若“输入监控”页未列出 MorphCursor，请点击“+”添加并开启；修改后状态会自动刷新。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Warm.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("未授权时，基础动画、覆盖层、菜单栏与 ⌃⌥M 热键仍可工作；点击和按键打断可能延迟。若系统开关已开启但状态仍显示“待重新确认”，请重启 MorphCursor。")
                     .font(.system(size: 11))
                     .foregroundStyle(Warm.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .warmCard()
 
@@ -1189,6 +1212,16 @@ private struct PermissionStatusRow: View {
     let title: String
     let detail: String
     let granted: Bool
+    let tccGranted: Bool
+    let actionTitle: String
+    let action: () -> Void
+
+    private var statusText: String {
+        if granted {
+            return "已授权"
+        }
+        return tccGranted ? "系统已开启 · 待重新确认" : "未授权"
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1204,9 +1237,13 @@ private struct PermissionStatusRow: View {
                     .foregroundStyle(Warm.muted)
             }
             Spacer()
-            Text(granted ? "已授权" : "未授权")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(granted ? Warm.pineDeep : Warm.warning)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(statusText)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(granted ? Warm.pineDeep : Warm.warning)
+                Button(actionTitle, action: action)
+                    .buttonStyle(WarmSecondaryButtonStyle(compact: true))
+            }
         }
     }
 }
