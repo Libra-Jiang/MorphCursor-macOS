@@ -15,7 +15,7 @@
 - macOS 不允许后台应用像 Windows `SetSystemCursor` 那样永久替换系统指针资源。
 - 本项目使用 `CGDisplayHideCursor` 隐藏原生指针，并以 `CGShieldingWindowLevel()+1` 的透明点击穿透面板绘制主题指针；后台隐藏依赖当前 macOS 可用的 `SetsCursorInBackground` SkyLight 连接属性。
 - 锁屏、登录窗口、系统安全提示、DRM 视频与部分全屏游戏位于独立安全会话或受保护合成层，应用会恢复原生指针或保持静态主题。
-- 单窗口录屏通常不包含覆盖层；全屏录屏会包含。
+- 覆盖层使用 `sharingType = .none` 排除屏幕捕获；不同录屏软件使用的捕获 API 可能不同，首次使用时建议先实测。
 - 屏幕录制权限不是必需项，应用不读取屏幕画面。
 
 ## 权限

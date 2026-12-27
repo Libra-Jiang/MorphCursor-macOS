@@ -43,9 +43,10 @@ public struct FullscreenDetector {
         self.protectedSurfaceDetector = protectedSurfaceDetector
     }
 
-    public func detect() -> FullscreenDetection {
+    public func detect(protectedSurfaceActive: Bool? = nil) -> FullscreenDetection {
         let session = SessionStateDetector.current()
-        let protectedSurfaceActive = protectedSurfaceDetector.detectCurrent() != nil
+        let protectedSurfaceActive = protectedSurfaceActive
+            ?? (protectedSurfaceDetector.detectCurrent() != nil)
         guard session.isInteractive,
               let frontmost = NSWorkspace.shared.frontmostApplication else {
             return inactive(

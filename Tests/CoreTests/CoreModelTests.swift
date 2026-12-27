@@ -35,6 +35,7 @@ func testSettingsClampAndDefaults() throws {
     try check(defaults.pauseInFullscreen, "fullscreen pause default")
     try check(defaults.clickAnchorSnap, "anchor snap default")
     try check(defaults.finderEnabled, "finder default")
+    try check(!defaults.finderInFullscreen, "fullscreen finder opt-in default")
     try checkEqual(defaults.finderZoom, 7, "finder zoom default")
     try checkEqual(defaults.finderElasticity, 2, "finder elasticity default")
     try check(defaults.finderStars, "finder stars default")
@@ -80,6 +81,10 @@ func testFollowSettingsMigration() throws {
     )
     try checkClose(theme.settings.followFrequency, 18, "legacy theme frequency")
     try checkClose(theme.settings.dampingRatio, 1, "legacy theme damping")
+    try check(
+        !theme.settings.finderInFullscreen,
+        "legacy theme defaults fullscreen finder off"
+    )
 }
 
 func testPointerColors() throws {
@@ -187,6 +192,7 @@ func testPresetCatalogAndProfiles() throws {
     profiles.remember(saved)
     var finderGlobal = minimal
     finderGlobal.finderZoom = 5
+    finderGlobal.finderInFullscreen = true
     finderGlobal.finderStars = false
     finderGlobal.finderElasticity = 3
     let restored = profiles.get(.softDot, globalSource: finderGlobal)
@@ -194,6 +200,7 @@ func testPresetCatalogAndProfiles() throws {
     try checkClose(restored.cursorSize, 1.37, "preset remembers size")
     try checkClose(restored.inertiaSpeed, 17, "preset remembers inertia speed")
     try checkEqual(restored.finderZoom, 5, "global finder zoom applied")
+    try check(restored.finderInFullscreen, "global fullscreen finder applied")
     try check(!restored.finderStars, "global finder stars applied")
     try checkEqual(restored.finderElasticity, 3, "global finder elasticity applied")
     try checkClose(restored.releaseBounceEnergy, 3, "preset remembers bounce energy")
@@ -275,6 +282,7 @@ func testThemeCodec() throws {
     original.hideNativeCursor = false
     original.cursorSize = 1.17
     original.pauseInFullscreen = false
+    original.finderInFullscreen = true
     original.clickAnchorSnap = false
     let json = CursorThemeCodec.serialize(original, name: "Round Trip")
     let imported = try CursorThemeCodec.deserialize(json)
@@ -285,6 +293,7 @@ func testThemeCodec() throws {
     try check(!imported.settings.hideNativeCursor, "theme native cursor mode")
     try checkClose(imported.settings.cursorSize, 1.17, "theme cursor size")
     try check(!imported.settings.pauseInFullscreen, "theme fullscreen flag")
+    try check(imported.settings.finderInFullscreen, "theme fullscreen finder flag")
     try check(!imported.settings.clickAnchorSnap, "theme snap flag")
 
     let unsafe = try CursorThemeCodec.deserialize(
@@ -458,6 +467,55 @@ func testVisibilityPolicy() throws {
             fullscreenYieldActive: true
         ),
         "fullscreen yields"
+    )
+
+    var finderSettings = CursorSettings()
+    try check(
+        CursorVisibilityPolicy.shouldBlockFinder(
+            settings: finderSettings,
+            fullscreenDetected: true,
+            staticMode: true,
+            protectedSurface: false
+        ),
+        "fullscreen finder blocked by default"
+    )
+    try check(
+        CursorVisibilityPolicy.shouldBlockFinder(
+            settings: finderSettings,
+            fullscreenDetected: true,
+            staticMode: false,
+            protectedSurface: false
+        ),
+        "fullscreen finder blocked even with fullscreen pause disabled"
+    )
+    finderSettings.finderInFullscreen = true
+    try check(
+        !CursorVisibilityPolicy.shouldBlockFinder(
+            settings: finderSettings,
+            fullscreenDetected: true,
+            staticMode: true,
+            protectedSurface: false
+        ),
+        "fullscreen finder opt-in overrides static mode"
+    )
+    try check(
+        CursorVisibilityPolicy.shouldBlockFinder(
+            settings: finderSettings,
+            fullscreenDetected: true,
+            staticMode: true,
+            protectedSurface: true
+        ),
+        "protected system surface remains blocked"
+    )
+    finderSettings.finderEnabled = false
+    try check(
+        CursorVisibilityPolicy.shouldBlockFinder(
+            settings: finderSettings,
+            fullscreenDetected: true,
+            staticMode: true,
+            protectedSurface: false
+        ),
+        "finder master toggle still disables fullscreen finder"
     )
 }
 

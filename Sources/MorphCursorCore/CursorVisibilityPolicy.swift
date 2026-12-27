@@ -45,4 +45,30 @@ public enum CursorVisibilityPolicy {
             && !pointerOverElevatedWindow
             && !(shellFallbackEnabled && pointerOverProtectedShell)
     }
+
+    public static func shouldAllowFinderInFullscreen(
+        settings: CursorSettings,
+        fullscreenDetected: Bool,
+        protectedSurface: Bool
+    ) -> Bool {
+        fullscreenDetected
+            && settings.finderEnabled
+            && settings.finderInFullscreen
+            && !protectedSurface
+    }
+
+    public static func shouldBlockFinder(
+        settings: CursorSettings,
+        fullscreenDetected: Bool,
+        staticMode: Bool,
+        protectedSurface: Bool
+    ) -> Bool {
+        let fullscreenAllowed = shouldAllowFinderInFullscreen(
+            settings: settings,
+            fullscreenDetected: fullscreenDetected,
+            protectedSurface: protectedSurface
+        )
+        return (fullscreenDetected && !settings.finderInFullscreen)
+            || (staticMode && !fullscreenAllowed)
+    }
 }

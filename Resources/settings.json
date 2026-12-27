@@ -20,6 +20,7 @@
   "pauseInFullscreen": true,
   "clickAnchorSnap": true,
   "finderEnabled": true,
+  "finderInFullscreen": false,
   "finderZoom": 7,
   "finderStars": true,
   "finderElasticity": 2,

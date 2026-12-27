@@ -1,5 +1,7 @@
 import AppKit
 import CoreGraphics
+import CoreVideo
+import IOSurface
 import MorphCursorCore
 import MorphCursorRendering
 import QuartzCore
@@ -9,33 +11,178 @@ private final class CursorOverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+private struct OverlayPixelBuffer {
+    let pixelBuffer: CVPixelBuffer
+    let surface: IOSurfaceRef
+    let context: CGContext
+}
+
 private final class CursorOverlayView: NSView {
     let surface: CursorSurface
+    private let rootLayer = CALayer()
+    private let cursorLayer = CALayer()
+    private var buffers: [OverlayPixelBuffer] = []
+    private var fallbackContext: CGContext?
+    private var bufferIndex = 0
+    private var logicalSide: CGFloat = 0
+    private var pixelScale: CGFloat = 0
 
-    init(surface: CursorSurface) {
+    init(surface: CursorSurface, frame: CGRect) {
         self.surface = surface
-        super.init(frame: .zero)
+        super.init(frame: frame)
+        layer = rootLayer
         wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.isOpaque = false
+        rootLayer.backgroundColor = NSColor.clear.cgColor
+        rootLayer.isOpaque = false
+        rootLayer.masksToBounds = true
+        cursorLayer.backgroundColor = NSColor.clear.cgColor
+        cursorLayer.isOpaque = false
+        cursorLayer.contentsGravity = .resize
+        cursorLayer.contentsFormat = .RGBA8Uint
+        rootLayer.addSublayer(cursorLayer)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override var isFlipped: Bool { false }
+    override var isOpaque: Bool { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else {
+    func syncRootLayer() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        rootLayer.frame = bounds
+        CATransaction.commit()
+    }
+
+    func renderFrame(center: CGPoint, anchor: CGFloat, backingScale: CGFloat) {
+        let side = max(anchor * 2, 1)
+        let scale = max(backingScale, 1)
+        ensureResources(side: side, scale: scale)
+        guard let image = drawFrame(side: side) else {
             return
         }
-        context.clear(bounds)
-        surface.render(in: context, canvasSize: bounds.size)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cursorLayer.contentsScale = scale
+        cursorLayer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        cursorLayer.contents = image
+        cursorLayer.position = center
+        CATransaction.commit()
+    }
+
+    func clearFrame() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cursorLayer.contents = nil
+        CATransaction.commit()
+    }
+
+    private func ensureResources(side: CGFloat, scale: CGFloat) {
+        guard logicalSide != side || pixelScale != scale else {
+            return
+        }
+        logicalSide = side
+        pixelScale = scale
+        bufferIndex = 0
+        fallbackContext = nil
+        buffers.removeAll(keepingCapacity: true)
+        clearFrame()
+
+        let pixelSide = max(1, Int(ceil(side * scale)))
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey: [:],
+            kCVPixelBufferMetalCompatibilityKey: true,
+            kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey: true
+        ]
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)
+            ?? CGColorSpaceCreateDeviceRGB()
+        var created: [OverlayPixelBuffer] = []
+        for _ in 0..<3 {
+            var pixelBuffer: CVPixelBuffer?
+            let status = CVPixelBufferCreate(
+                kCFAllocatorDefault,
+                pixelSide,
+                pixelSide,
+                kCVPixelFormatType_32BGRA,
+                attributes as CFDictionary,
+                &pixelBuffer
+            )
+            guard status == kCVReturnSuccess,
+                  let pixelBuffer,
+                  let surface = CVPixelBufferGetIOSurface(pixelBuffer)?
+                    .takeUnretainedValue() else {
+                Diagnostics.log("Unable to allocate IOSurface overlay buffers")
+                break
+            }
+            CVPixelBufferLockBaseAddress(pixelBuffer, [])
+            let context = CVPixelBufferGetBaseAddress(pixelBuffer).flatMap {
+                CGContext(
+                    data: $0,
+                    width: pixelSide,
+                    height: pixelSide,
+                    bitsPerComponent: 8,
+                    bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+                    space: colorSpace,
+                    bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue
+                        | CGImageAlphaInfo.premultipliedFirst.rawValue
+                )
+            }
+            CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+            guard let context else {
+                Diagnostics.log("Unable to create IOSurface overlay context")
+                break
+            }
+            context.scaleBy(x: scale, y: scale)
+            created.append(
+                OverlayPixelBuffer(
+                    pixelBuffer: pixelBuffer,
+                    surface: surface,
+                    context: context
+                )
+            )
+        }
+        if created.count == 3 {
+            buffers = created
+            return
+        }
+        fallbackContext = CGContext(
+            data: nil,
+            width: pixelSide,
+            height: pixelSide,
+            bitsPerComponent: 8,
+            bytesPerRow: pixelSide * 4,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue
+                | CGImageAlphaInfo.premultipliedFirst.rawValue
+        )
+        fallbackContext?.scaleBy(x: scale, y: scale)
+    }
+
+    private func drawFrame(side: CGFloat) -> Any? {
+        let canvas = CGRect(x: 0, y: 0, width: side, height: side)
+        let canvasSize = canvas.size
+        if !buffers.isEmpty {
+            let buffer = buffers[bufferIndex]
+            bufferIndex = (bufferIndex + 1) % buffers.count
+            guard CVPixelBufferLockBaseAddress(buffer.pixelBuffer, []) == kCVReturnSuccess else {
+                return nil
+            }
+            buffer.context.clear(canvas)
+            surface.render(in: buffer.context, canvasSize: canvasSize)
+            CVPixelBufferUnlockBaseAddress(buffer.pixelBuffer, [])
+            return buffer.surface
+        }
+        guard let fallbackContext else {
+            return nil
+        }
+        fallbackContext.clear(canvas)
+        surface.render(in: fallbackContext, canvasSize: canvasSize)
+        return fallbackContext.makeImage()
     }
 }
 
@@ -51,12 +198,19 @@ final class OverlayController {
     private let fullscreenDetector = FullscreenDetector()
     private let recoveryGuard = CursorRecoveryGuard()
     private let inputMonitor = GlobalInputMonitor()
+    private let environmentQueue = DispatchQueue(
+        label: "com.librajiang.MorphCursor.environment",
+        qos: .utility
+    )
 
     private var settings: CursorSettings
     private var panel: CursorOverlayPanel?
     private var overlayView: CursorOverlayView?
     private var timer: DispatchSourceTimer?
     private var lastSnapshot: CursorSnapshot?
+    private var environmentProbeInFlight = false
+    private var environmentProbeGeneration = 0
+    private var nextCursorReassertTime: CFTimeInterval = 0
     private var previousLeft = false
     private var previousRight = false
     private var previousMiddle = false
@@ -70,7 +224,10 @@ final class OverlayController {
     private var pendingFinderInterrupt = false
     private var screenshotYieldUntil: CFTimeInterval = 0
     private var screenshotYieldActive = false
-    private var currentAnchor: CGFloat = 160
+    private var currentScreenFrame: CGRect?
+    private var currentBackingScale: CGFloat = 0
+    private var scheduledRefreshRate = 0
+    private var fullscreenDetected = false
     private var fullscreenActive = false
     private var protectedSurface: ProtectedSurfaceInfo?
     private var isPaused = false
@@ -108,7 +265,7 @@ final class OverlayController {
         inputMonitor.start(includeKeyboard: false)
         _ = inputMonitor.startKeyboardMonitoring(
             requestPermission: false,
-            allowPollingFallback: true
+            allowPollingFallback: false
         )
         scheduleTimer(active: true)
     }
@@ -118,10 +275,13 @@ final class OverlayController {
             return
         }
         isStarted = false
+        environmentProbeGeneration += 1
+        environmentProbeInFlight = false
         timer?.cancel()
         timer = nil
         inputMonitor.stop()
         cursorController.restore()
+        nextCursorReassertTime = 0
         recoveryGuard.cancel()
         panel?.orderOut(nil)
         panel = nil
@@ -130,10 +290,19 @@ final class OverlayController {
     }
 
     func applySettings(_ newSettings: CursorSettings) {
+        let previousRefreshRate = settings.refreshRate
         settings = newSettings.normalize()
         surface.applySettings(settings)
         if !settings.pauseInFullscreen && fullscreenActive {
             fullscreenActive = false
+        }
+        if isStarted,
+           !isPaused,
+           !isIdle,
+           previousRefreshRate != settings.refreshRate {
+            lastRenderTime = 0
+            pacer.reset()
+            scheduleTimer(active: true)
         }
         wake()
     }
@@ -150,6 +319,7 @@ final class OverlayController {
             surface.setVisible(false)
             panel?.orderOut(nil)
             cursorController.restore()
+            nextCursorReassertTime = 0
             isIdle = true
             settledSince = 0
             scheduleTimer(active: false)
@@ -162,6 +332,10 @@ final class OverlayController {
     }
 
     func handleSessionEvent(_ event: SessionEvent) {
+        SessionStateDetector.invalidateCache()
+        environmentProbeGeneration += 1
+        environmentProbeInFlight = false
+        lastEnvironmentCheck = 0
         switch event {
         case .systemWillSleep, .screensDidSleep, .sessionResignedActive, .screenLocked, .systemWillPowerOff:
             finder.reset()
@@ -170,10 +344,13 @@ final class OverlayController {
             surface.setVisible(false)
             panel?.orderOut(nil)
             cursorController.handleSystemWillSleep()
+            nextCursorReassertTime = 0
             lastSnapshot = nil
             resetFollowOnResume = true
         case .systemDidWake, .screensDidWake, .sessionBecameActive, .screenUnlocked,
              .screenParametersChanged, .activeSpaceChanged:
+            currentScreenFrame = nil
+            currentBackingScale = 0
             cursorController.handleScreenConfigurationChange()
             resetFollowOnResume = true
             lastSnapshot = nil
@@ -199,10 +376,19 @@ final class OverlayController {
     }
 
     func refreshKeyboardMonitoring() {
-        _ = inputMonitor.startKeyboardMonitoring(
-            requestPermission: false,
-            allowPollingFallback: true
-        )
+        if inputMonitor.hasKeyboardListeningPermission {
+            _ = inputMonitor.startKeyboardMonitoring(
+                requestPermission: false,
+                allowPollingFallback: false
+            )
+        } else if finder.frame.active && !finder.frame.retracting {
+            _ = inputMonitor.startKeyboardMonitoring(
+                requestPermission: false,
+                allowPollingFallback: true
+            )
+        } else if inputMonitor.keyboardMonitoringMode != .none {
+            inputMonitor.stopKeyboardMonitoring()
+        }
     }
 
     func currentMetrics() -> RendererMetrics {
@@ -221,10 +407,15 @@ final class OverlayController {
 
     private func createPanel() {
         let surface = self.surface
-        let view = CursorOverlayView(surface: surface)
-        view.frame = CGRect(x: 0, y: 0, width: currentAnchor * 2, height: currentAnchor * 2)
+        let initialScreen = NSScreen.main ?? NSScreen.screens.first
+        let initialFrame = initialScreen?.frame
+            ?? CGRect(x: 0, y: 0, width: 320, height: 320)
+        let view = CursorOverlayView(
+            surface: surface,
+            frame: CGRect(origin: .zero, size: initialFrame.size)
+        )
         let panel = CursorOverlayPanel(
-            contentRect: view.frame,
+            contentRect: initialFrame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -244,20 +435,30 @@ final class OverlayController {
             .stationary,
             .ignoresCycle
         ]
+        panel.setFrame(initialFrame, display: false)
         panel.contentView = view
+        view.syncRootLayer()
         panel.orderOut(nil)
         self.panel = panel
         overlayView = view
+        currentScreenFrame = initialFrame
+        currentBackingScale = initialScreen?.backingScaleFactor ?? 1
     }
 
     private func scheduleTimer(active: Bool) {
         timer?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: .main)
         if active {
+            let refreshRate = effectiveRefreshRate()
+            scheduledRefreshRate = refreshRate
+            let intervalNanoseconds = max(
+                1_000_000,
+                Int(1_000_000_000.0 / Double(refreshRate))
+            )
             timer.schedule(
                 deadline: .now(),
-                repeating: .nanoseconds(2_000_000),
-                leeway: .microseconds(400)
+                repeating: .nanoseconds(intervalNanoseconds),
+                leeway: .microseconds(500)
             )
         } else {
             timer.schedule(
@@ -318,6 +519,7 @@ final class OverlayController {
                 panel.orderOut(nil)
             }
             cursorController.restore()
+            nextCursorReassertTime = 0
             surface.setVisible(false)
             finder.reset()
             pendingFinderInterrupt = false
@@ -326,7 +528,7 @@ final class OverlayController {
             return
         }
 
-        let snapshot = tracker.snapshot()
+        let snapshot = tracker.snapshot(includeVisibility: false)
         let inputChanged = lastSnapshot.map {
             abs($0.location.x - snapshot.location.x) >= 0.01
                 || abs($0.location.y - snapshot.location.y) >= 0.01
@@ -337,21 +539,38 @@ final class OverlayController {
         } ?? true
 
         var environmentChanged = false
-        let forceEnvironment = lastEnvironmentCheck == 0
-            || lastFullscreenCheck == 0
-            || now - lastEnvironmentCheck >= 1.0 / 30.0
-        if forceEnvironment {
-            let detected = protectedSurfaceDetector.detect(at: snapshot.location)
-            if detected != protectedSurface {
-                environmentChanged = true
-            }
-            protectedSurface = detected
+        if !environmentProbeInFlight,
+           lastEnvironmentCheck == 0 || now - lastEnvironmentCheck >= 0.15 {
+            environmentProbeInFlight = true
             lastEnvironmentCheck = now
+            let generation = environmentProbeGeneration
+            let detector = protectedSurfaceDetector
+            let location = snapshot.location
+            environmentQueue.async { [weak self] in
+                let detected = detector.detect(at: location)
+                DispatchQueue.main.async {
+                    guard let self,
+                          self.isStarted,
+                          generation == self.environmentProbeGeneration else {
+                        return
+                    }
+                    self.environmentProbeInFlight = false
+                    if detected != self.protectedSurface {
+                        self.protectedSurface = detected
+                        self.wakeJustTriggered = true
+                        self.pacer.reset()
+                        self.wake()
+                    }
+                }
+            }
         }
         let forceFullscreen = lastFullscreenCheck == 0
-            || now - lastFullscreenCheck >= 0.10
+            || now - lastFullscreenCheck >= 0.35
         if forceFullscreen {
-            let detection = fullscreenDetector.detect()
+            let detection = fullscreenDetector.detect(
+                protectedSurfaceActive: protectedSurface != nil
+            )
+            fullscreenDetected = detection.isFullscreen
             let active = settings.pauseInFullscreen && detection.isFullscreen
             if active != fullscreenActive {
                 fullscreenActive = active
@@ -389,7 +608,7 @@ final class OverlayController {
            !pacer.shouldRender(
                nowTicks: uptime,
                ticksPerSecond: 1_000_000_000,
-               targetRefreshRate: min(240, settings.refreshRate + 2)
+               targetRefreshRate: min(240, effectiveRefreshRate() + 1)
            ) {
             return
         }
@@ -425,6 +644,17 @@ final class OverlayController {
 
         let staticMode = fullscreenActive
             || (isProtected && !settings.shellCursorAnimation)
+        let fullscreenFinderAllowed = CursorVisibilityPolicy.shouldAllowFinderInFullscreen(
+            settings: settings,
+            fullscreenDetected: fullscreenDetected,
+            protectedSurface: isProtected
+        )
+        let finderBlocked = CursorVisibilityPolicy.shouldBlockFinder(
+            settings: settings,
+            fullscreenDetected: fullscreenDetected,
+            staticMode: staticMode,
+            protectedSurface: isProtected
+        )
         let target = SIMD2<Double>(Double(snapshot.location.x), Double(snapshot.location.y))
         let pressed = pendingFinderInterrupt
             || snapshot.leftButtonDown
@@ -439,8 +669,8 @@ final class OverlayController {
             dt: delta,
             dpi: 1.0,
             settings: settings,
-            blocked: fullscreenActive || staticMode,
-            pressed: pressed && !staticMode
+            blocked: finderBlocked,
+            pressed: pressed
         )
         if wasFinding != finding.active || wasRetracting != finding.retracting {
             if wasFinding && !finding.active {
@@ -450,15 +680,30 @@ final class OverlayController {
                 }
             }
         }
+        if finding.active && !finding.retracting
+            && inputMonitor.keyboardMonitoringMode == .none {
+            _ = inputMonitor.startKeyboardMonitoring(
+                requestPermission: false,
+                allowPollingFallback: true
+            )
+        } else if !finding.active
+            && (inputMonitor.keyboardMonitoringMode == .polling
+                || (inputMonitor.keyboardMonitoringMode == .globalMonitor
+                    && !inputMonitor.hasKeyboardListeningPermission)) {
+            inputMonitor.stopKeyboardMonitoring()
+        }
+        let animatedFinder = fullscreenFinderAllowed
+            && (finding.active || finding.retracting || wasFinding)
+        let effectiveStaticMode = staticMode && !animatedFinder
 
         let leftRising = snapshot.leftButtonDown && !previousLeft
         let rightRising = snapshot.rightButtonDown && !previousRight
         let middleRising = snapshot.middleButtonDown && !previousMiddle
-        if !staticMode && (leftRising || rightRising || middleRising)
+        if !effectiveStaticMode && (leftRising || rightRising || middleRising)
             && settings.clickAnchorSnap {
             motion.snapToward(target)
         }
-        if !staticMode && leftRising && snapshot.state == .forbidden {
+        if !effectiveStaticMode && leftRising && snapshot.state == .forbidden {
             surface.triggerForbiddenFeedback()
         }
         previousLeft = snapshot.leftButtonDown
@@ -466,7 +711,7 @@ final class OverlayController {
         previousMiddle = snapshot.middleButtonDown
 
         let visualPosition: SIMD2<Double>
-        if staticMode {
+        if effectiveStaticMode {
             motion.reset(target)
             surface.resetNativeFrame(state: snapshot.state)
             visualPosition = target
@@ -484,37 +729,43 @@ final class OverlayController {
         }
 
         let anchor = finderAnchor(for: finding)
-        if anchor != currentAnchor {
-            currentAnchor = anchor
-            let size = anchor * 2
-            overlayView?.frame = CGRect(x: 0, y: 0, width: size, height: size)
-            panel?.setContentSize(CGSize(width: size, height: size))
-        }
         let center = finding.active ? target : visualPosition
-        movePanel(center: center, anchor: anchor)
+        let overlayPosition = positionOverlay(center: center)
 
         surface.setFinder(finding)
         surface.updateCursor(
             at: CGPoint(x: anchor, y: anchor),
             state: snapshot.state,
-            leftPressed: !staticMode && snapshot.leftButtonDown,
-            rightPressed: !staticMode && snapshot.rightButtonDown,
-            middlePressed: !staticMode && snapshot.middleButtonDown,
+            leftPressed: !effectiveStaticMode && snapshot.leftButtonDown,
+            rightPressed: !effectiveStaticMode && snapshot.rightButtonDown,
+            middlePressed: !effectiveStaticMode && snapshot.middleButtonDown,
             deltaSeconds: delta,
-            velocity: staticMode ? .zero : motion.velocity,
+            velocity: effectiveStaticMode ? .zero : motion.velocity,
             framesPerSecond: smoothedFrameMilliseconds <= 0
                 ? 0
                 : 1000 / smoothedFrameMilliseconds,
             updateMilliseconds: lastUpdateMilliseconds
         )
+        if let overlayPosition {
+            overlayView?.renderFrame(
+                center: overlayPosition.center,
+                anchor: anchor,
+                backingScale: overlayPosition.scale
+            )
+        }
         if panel?.isVisible != true {
             panel?.orderFrontRegardless()
         }
-        overlayView?.needsDisplay = true
         if settings.hideNativeCursor {
-            cursorController.setHidden(true)
+            if !cursorController.wantsToHideCursor || now >= nextCursorReassertTime {
+                cursorController.setHidden(true)
+                nextCursorReassertTime = now + 0.5
+            }
         } else {
-            cursorController.setHidden(false)
+            if cursorController.wantsToHideCursor {
+                cursorController.setHidden(false)
+            }
+            nextCursorReassertTime = 0
         }
 
         lastSnapshot = snapshot
@@ -530,7 +781,9 @@ final class OverlayController {
         if let panel, panel.isVisible {
             panel.orderOut(nil)
         }
+        overlayView?.clearFrame()
         cursorController.setHidden(false)
+        nextCursorReassertTime = 0
         surface.setVisible(false)
         finder.reset()
         motion.reset(.zero)
@@ -547,18 +800,54 @@ final class OverlayController {
         return CGFloat(min(max(base, required), 1_200))
     }
 
-    private func movePanel(center: SIMD2<Double>, anchor: CGFloat) {
+    private func positionOverlay(
+        center: SIMD2<Double>
+    ) -> (center: CGPoint, scale: CGFloat)? {
         guard let panel else {
-            return
+            return nil
         }
-        let origin = CGPoint(
-            x: CGFloat(center.x) - anchor,
-            y: CGFloat(center.y) - anchor
+        let point = CGPoint(x: center.x, y: center.y)
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(point) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        if let screen {
+            let screenChanged = currentScreenFrame != screen.frame
+            let scaleChanged = currentBackingScale != screen.backingScaleFactor
+            if screenChanged || scaleChanged {
+                currentScreenFrame = screen.frame
+                currentBackingScale = screen.backingScaleFactor
+                if panel.frame != screen.frame {
+                    panel.setFrame(screen.frame, display: false)
+                }
+                if screenChanged || overlayView?.frame.size != screen.frame.size {
+                    overlayView?.frame = CGRect(origin: .zero, size: screen.frame.size)
+                    overlayView?.syncRootLayer()
+                }
+                let newRate = effectiveRefreshRate(for: point)
+                if newRate != scheduledRefreshRate, isStarted, !isPaused, !isIdle {
+                    lastRenderTime = 0
+                    pacer.reset()
+                    scheduleTimer(active: true)
+                }
+            }
+        }
+        let screenOrigin = screen?.frame.origin ?? .zero
+        return (
+            center: CGPoint(
+                x: CGFloat(center.x) - screenOrigin.x,
+                y: CGFloat(center.y) - screenOrigin.y
+            ),
+            scale: screen?.backingScaleFactor ?? max(currentBackingScale, 1)
         )
-        let current = panel.frame.origin
-        if abs(current.x - origin.x) > 0.01 || abs(current.y - origin.y) > 0.01 {
-            panel.setFrameOrigin(origin)
-        }
+    }
+
+    private func effectiveRefreshRate(for point: CGPoint? = nil) -> Int {
+        let location = point ?? CGPoint(x: NSEvent.mouseLocation.x, y: NSEvent.mouseLocation.y)
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(location) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        let displayMaximum = screen?.maximumFramesPerSecond ?? 60
+        return min(max(settings.refreshRate, 30), max(displayMaximum, 30), 240)
     }
 
     private func recordFrame(start: CFTimeInterval) {
@@ -590,6 +879,7 @@ final class OverlayController {
         if now - settledSince >= 0.125 {
             isIdle = true
             cursorController.reassertHidden(force: false)
+            nextCursorReassertTime = now + 0.5
             scheduleTimer(active: false)
         }
     }

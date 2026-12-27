@@ -197,9 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accessibilityTCC: probe.accessibilityTCC,
             inputMonitoringTCC: probe.inputMonitoringTCC
         )
-        if probe.inputMonitoringRuntime {
-            overlay.refreshKeyboardMonitoring()
-        }
+        overlay.refreshKeyboardMonitoring()
     }
 
     private func openPermissions(_ kind: PermissionKind = .accessibility) {

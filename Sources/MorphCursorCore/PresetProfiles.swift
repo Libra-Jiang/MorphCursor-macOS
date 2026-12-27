@@ -56,6 +56,7 @@ public final class PresetProfiles {
         result.pauseInFullscreen = globalSource.pauseInFullscreen
         result.clickAnchorSnap = globalSource.clickAnchorSnap
         result.finderEnabled = globalSource.finderEnabled
+        result.finderInFullscreen = globalSource.finderInFullscreen
         result.finderZoom = globalSource.finderZoom
         result.finderStars = globalSource.finderStars
         result.finderElasticity = globalSource.finderElasticity

@@ -48,6 +48,10 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 8. UI 布局回归：设置侧栏预览与交互试验场边距完整，无左侧裁切；第四预设显示为“经典箭头”，主题内部 ID 仍为 `WindowsClassic`。
 9. 权限回归：macOS 27「设备控制和数据访问」与「输入监控」两个直达 URL 分别打开对应页面；TCC 已开启但当前 ad-hoc 签名未生效时显示「系统已开启 · 待重新确认」。
 10. 截图回归：覆盖层 `sharingType = .none`，全屏截图不包含主题指针；截图 App 激活时覆盖层退出并恢复原生光标，关闭截图界面后约 1 秒内恢复主题指针；退出应用后原生光标可见。
+11. 全屏寻找回归：真实全屏画面下关闭 `finderInFullscreen` 时快速晃动保持普通尺寸；开启后放大并进入动画，停止晃动后回复普通尺寸；星星时序由 `RenderingTests` 覆盖，保护界面仍保持阻塞。
+12. 性能回归：同一小窗前台与连续平滑测试轨迹下，v1.0.4 基线 CPU 约 `14–31%`、内存约 `122MB`；v1.0.5 最终包 CPU 约 `2.3–4.2%`、physical footprint `26.9MB`（peak `28.1MB`），采样中无 `CA::CG::Queue`、`CABackingStoreGetFrontTexture` 或 `copy_image` 热点。
+13. 双屏回归：指针移入第二屏后全屏覆盖面板切换到对应 `NSScreen.frame`，子图层使用屏内局部坐标；第二屏截图确认主题指针位置与方向正确。
+14. 新渲染路径截图回归：固定全屏面板设置 `sharingType = .none` 后，截屏裁剪区域不包含主题指针；临时开启 `sharingType = .readWrite` 时可见方向正常、Finder 放大与普通指针，并已恢复为 `.none`。
 
 ## 发布前检查
 
@@ -66,5 +70,6 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 - 关闭设置后继续在后台运行；⌃⌥M 暂停与继续。
 - Dock、菜单栏、Spotlight、Control Center、Mission Control 与应用切换器上的主题指针。
 - 全屏视频或游戏自动避让；关闭开关后恢复动画。
+- 「寻找指针」全屏独立开关打开后，在全屏视频/游戏中快速晃动可放大，关闭后恢复全屏阻塞。
 - 多显示器不同缩放、跨屏移动与休眠唤醒。
 - 主题导入导出、登录启动、单实例唤醒、退出恢复与异常退出恢复。

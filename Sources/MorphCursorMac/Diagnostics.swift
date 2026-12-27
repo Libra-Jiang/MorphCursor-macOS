@@ -63,7 +63,7 @@ enum DiagnosticsCLI {
     private static func runDiagnostics() {
         let detector = CursorStateDetector()
         let state = detector.detectState(forceRefresh: true)
-        let session = SessionStateDetector.current()
+        let session = SessionStateDetector.current(forceRefresh: true)
         let surface = ProtectedSurfaceDetector().detectCurrent()
         let fullscreen = FullscreenDetector().detect()
         let store = SettingsStore()

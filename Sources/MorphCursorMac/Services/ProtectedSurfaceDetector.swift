@@ -69,21 +69,63 @@ public struct SessionSecurityState: Equatable, Sendable {
 }
 
 public enum SessionStateDetector {
-    public static func current() -> SessionSecurityState {
+    private struct SessionFlags {
+        let isOnConsole: Bool
+        let loginDone: Bool
+        let isScreenLocked: Bool
+    }
+
+    private static let cacheLock = NSLock()
+    private static var cachedFlags: SessionFlags?
+    private static var cachedAt: TimeInterval = -Double.infinity
+    private static let cacheDuration: TimeInterval = 0.25
+
+    public static func current(forceRefresh: Bool = false) -> SessionSecurityState {
+        let now = ProcessInfo.processInfo.systemUptime
+        cacheLock.lock()
+        let flags: SessionFlags
+        if !forceRefresh,
+           let cachedFlags,
+           now - cachedAt < cacheDuration {
+            flags = cachedFlags
+            cacheLock.unlock()
+        } else {
+            cacheLock.unlock()
+            flags = queryCurrentFlags()
+            cacheLock.lock()
+            cachedFlags = flags
+            cachedAt = now
+            cacheLock.unlock()
+        }
+        return SessionSecurityState(
+            isOnConsole: flags.isOnConsole,
+            loginDone: flags.loginDone,
+            isScreenLocked: flags.isScreenLocked,
+            isSecureInputEnabled: IsSecureEventInputEnabled()
+        )
+    }
+
+    public static func invalidateCache() {
+        cacheLock.lock()
+        cachedFlags = nil
+        cachedAt = -Double.infinity
+        cacheLock.unlock()
+    }
+
+    private static func queryCurrentFlags() -> SessionFlags {
         let dictionary = CGSessionCopyCurrentDictionary() as? [String: Any]
         let isOnConsole = dictionary?["kCGSSessionOnConsoleKey"] as? Bool ?? true
         let loginDone = dictionary?["kCGSSessionLoginDoneKey"] as? Bool ?? true
         let isLocked = dictionary?["CGSSessionScreenIsLocked"] as? Bool ?? false
-        return SessionSecurityState(
+        return SessionFlags(
             isOnConsole: isOnConsole,
             loginDone: loginDone,
-            isScreenLocked: isLocked,
-            isSecureInputEnabled: IsSecureEventInputEnabled()
+            isScreenLocked: isLocked
         )
     }
 }
 
-public struct ProtectedSurfaceDetector {
+public struct ProtectedSurfaceDetector: Sendable {
     public init() {}
 
     public func detect(at appKitPoint: CGPoint) -> ProtectedSurfaceInfo? {

@@ -101,7 +101,7 @@ public final class CursorStateDetector {
     private var cachedAt: TimeInterval = -.infinity
     private var lastKnownState: CursorState = .arrow
 
-    public init(minimumRefreshInterval: TimeInterval = 1.0 / 30.0) {
+    public init(minimumRefreshInterval: TimeInterval = 1.0 / 20.0) {
         self.minimumRefreshInterval = max(0, minimumRefreshInterval)
         _ = NSApplication.shared
         buildFingerprintMap()
@@ -324,13 +324,18 @@ public final class CursorTracker {
         local.forEach(NSEvent.removeMonitor)
     }
 
-    public func snapshot(forceRefresh: Bool = false) -> CursorSnapshot {
+    public func snapshot(
+        forceRefresh: Bool = false,
+        includeVisibility: Bool = true
+    ) -> CursorSnapshot {
         let detection = stateDetector.detect(forceRefresh: forceRefresh)
         let buttons = currentButtonStates()
         return CursorSnapshot(
             location: NSEvent.mouseLocation,
             state: detection.state,
-            isVisible: CursorVisibilitySPI.isVisible() ?? true,
+            isVisible: includeVisibility
+                ? (CursorVisibilitySPI.isVisible() ?? true)
+                : true,
             leftButtonDown: buttons.left,
             rightButtonDown: buttons.right,
             middleButtonDown: buttons.middle,
@@ -338,8 +343,14 @@ public final class CursorTracker {
         )
     }
 
-    public func currentSnapshot(forceRefresh: Bool = false) -> CursorSnapshot {
-        snapshot(forceRefresh: forceRefresh)
+    public func currentSnapshot(
+        forceRefresh: Bool = false,
+        includeVisibility: Bool = true
+    ) -> CursorSnapshot {
+        snapshot(
+            forceRefresh: forceRefresh,
+            includeVisibility: includeVisibility
+        )
     }
 
     public func currentButtonStates() -> (left: Bool, right: Bool, middle: Bool) {

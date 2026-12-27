@@ -31,23 +31,30 @@ NSCursor.currentSystem 指纹 + CGEventSource 按钮状态
         CursorSurface（CoreGraphics 离屏绘制）
                     |
                     v
-  CursorOverlayPanel（320×320，Finder 时按需扩展，点击穿透）
+  三缓冲 CVPixelBuffer / IOSurface（BGRA8，按屏幕缩放）
+                    |
+                    v
+  CursorOverlayPanel（当前屏全屏透明、根层无 backing store）
+                    |
+                    v
+        子 CALayer（仅移动/更新指针图层的 position 与 contents）
                     |
      SystemCursorController（多屏隐藏 / 恢复 + 恢复 guard）
 ```
 
 ## 坐标与刷新
 
-- `NSEvent.mouseLocation` 使用 AppKit 全局坐标（左下原点）；覆盖面板与窗口同坐标。
+- `NSEvent.mouseLocation` 使用 AppKit 全局坐标（左下原点）；全屏覆盖面板对应当前指针所在屏幕，指针子图层使用屏内局部坐标。
 - 系统窗口、AX 与 `CGWindowList` 使用 Quartz 坐标（左上原点）；`ProtectedSurfaceDetector` 负责转换。
 - `PointerFinder` 在 macOS 上以逻辑点作为 DIP，DPI 参数固定为 `1.0`。
-- 主循环使用 2 ms 主队列 `DispatchSourceTimer`，由 `FramePacer` 按 `refreshRate + 2` 上限节流；静止 125 ms 后降为 16 ms 轮询。
-- Finder 激活时面板按 `max(200, 32 × ceil(cursorSize × finderZoom × 1.70))` 扩展，最高 anchor 1200 点，覆盖 7× 指针与星星。
+- 主循环 `DispatchSourceTimer` 按 `min(设置刷新率, 当前屏幕最大帧率, 240)` 调度（最低 30 Hz）；`FramePacer` 目标为实际刷新率 + 1；静止 125 ms 后降为 16 ms 环境轮询。
+- 指针子图层按 `max(200, 32 × ceil(cursorSize × finderZoom × 1.70))` 扩展，最高 anchor 1200 点，覆盖 7× 指针与星星；仅 anchor 或屏幕缩放变化时重建三缓冲池。
+- `SessionStateDetector` 只缓存 250 ms 的会话标志，安全输入标志每次直接读取；系统表面探测在串行后台队列节流至 150 ms，全屏检测为 350 ms；系统光标指纹最高 20 Hz。
 
 ## 光标隐藏与恢复
 
 1. `SystemCursorController` 对所有活动显示器调用 `CGDisplayHideCursor`，记录成功次数；可选设置 `SetsCursorInBackground` 允许后台应用隐藏光标。
-2. 每帧绘制后确认隐藏；静止后低频重新确认。
+2. 隐藏状态切换时确认隐藏，运行期间最多每 500 ms 低频率重新确认；不再逐帧触发 SkyLight 查询。
 3. 暂停、未知光标、系统界面关闭备用、全屏关闭备用、安全输入、锁屏、休眠、退出时恢复。
 4. `CursorRecoveryGuard` 是同一可执行文件的 `--cursor-guard` 子进程。正常退出先 `restore()` 再写取消文件；主进程异常退出时 guard 检测父 PID 消失并调用 `CGDisplayShowCursor`。
 5. 恢复顺序与隐藏计数严格配对，避免残留隐藏。
@@ -56,8 +63,9 @@ NSCursor.currentSystem 指纹 + CGEventSource 按钮状态
 
 - `ProtectedSurfaceDetector` 枚举屏幕上窗口，识别 Dock、SystemUIServer / 菜单栏、Control Center、Notification Center、Spotlight、应用切换器、Mission Control、截图与锁屏。
 - 系统界面且启用「系统界面使用备用指针」时继续由覆盖层绘制主题指针；关闭「备用指针保留弹性和按键动效」则强制静态帧。
-- `FullscreenDetector` 检查前台非系统应用是否存在覆盖某块显示器 ≥99.5% 的窗口；启用全屏避让时进入静态主题指针并阻止 Finder。
-- `SessionStateDetector` 使用 `CGSessionCopyCurrentDictionary` 与 `IsSecureEventInputEnabled` 判断锁屏 / 安全输入。
+- `FullscreenDetector` 检查前台非系统应用是否存在覆盖某块显示器 ≥99.5% 的窗口；启用全屏避让时进入静态主题指针。Finder 默认全屏阻塞，可由独立的 `finderInFullscreen` 开关覆盖静态避让；保护界面仍始终阻止 Finder。
+- `SessionStateDetector` 使用缓存的 `CGSessionCopyCurrentDictionary` 会话标志与实时 `IsSecureEventInputEnabled` 判断锁屏 / 安全输入。
+- 有 Input Monitoring 权限时使用只读键盘事件 tap；未授权时常态只低频检查 ⌘⇧3/4/5，寻找指针激活期间才切换为完整键位轮询。
 
 ## 配置
 

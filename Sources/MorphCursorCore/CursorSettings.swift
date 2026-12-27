@@ -22,6 +22,7 @@ public struct CursorSettings: Equatable, Codable, Sendable {
     public var pauseInFullscreen: Bool
     public var clickAnchorSnap: Bool
     public var finderEnabled: Bool
+    public var finderInFullscreen: Bool
     public var finderZoom: Int
     public var finderStars: Bool
     public var finderElasticity: Int
@@ -58,6 +59,7 @@ public struct CursorSettings: Equatable, Codable, Sendable {
         pauseInFullscreen: Bool = true,
         clickAnchorSnap: Bool = true,
         finderEnabled: Bool = true,
+        finderInFullscreen: Bool = false,
         finderZoom: Int = 7,
         finderStars: Bool = true,
         finderElasticity: Int = 2,
@@ -93,6 +95,7 @@ public struct CursorSettings: Equatable, Codable, Sendable {
         self.pauseInFullscreen = pauseInFullscreen
         self.clickAnchorSnap = clickAnchorSnap
         self.finderEnabled = finderEnabled
+        self.finderInFullscreen = finderInFullscreen
         self.finderZoom = finderZoom
         self.finderStars = finderStars
         self.finderElasticity = finderElasticity
@@ -176,6 +179,12 @@ public struct CursorSettings: Equatable, Codable, Sendable {
             fallback: true
         )
         finderEnabled = try decodeValue(Bool.self, from: container, key: "finderEnabled", fallback: true)
+        finderInFullscreen = try decodeValue(
+            Bool.self,
+            from: container,
+            key: "finderInFullscreen",
+            fallback: false
+        )
         finderZoom = try decodeValue(Int.self, from: container, key: "finderZoom", fallback: 7)
         finderStars = try decodeValue(Bool.self, from: container, key: "finderStars", fallback: true)
         finderElasticity = try decodeValue(Int.self, from: container, key: "finderElasticity", fallback: 2)
@@ -234,6 +243,7 @@ public struct CursorSettings: Equatable, Codable, Sendable {
         try container.encode(pauseInFullscreen, forKey: DynamicCodingKey("pauseInFullscreen"))
         try container.encode(clickAnchorSnap, forKey: DynamicCodingKey("clickAnchorSnap"))
         try container.encode(finderEnabled, forKey: DynamicCodingKey("finderEnabled"))
+        try container.encode(finderInFullscreen, forKey: DynamicCodingKey("finderInFullscreen"))
         try container.encode(finderZoom, forKey: DynamicCodingKey("finderZoom"))
         try container.encode(finderStars, forKey: DynamicCodingKey("finderStars"))
         try container.encode(finderElasticity, forKey: DynamicCodingKey("finderElasticity"))
@@ -287,6 +297,7 @@ public struct CursorSettings: Equatable, Codable, Sendable {
             pauseInFullscreen: pauseInFullscreen,
             clickAnchorSnap: clickAnchorSnap,
             finderEnabled: finderEnabled,
+            finderInFullscreen: finderInFullscreen,
             finderZoom: clamp(finderZoom, 2, 7),
             finderStars: finderStars,
             finderElasticity: clamp(finderElasticity, 1, 3),

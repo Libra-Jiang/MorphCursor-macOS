@@ -626,10 +626,19 @@ struct SettingsView: View {
 
             ToggleRow(
                 title: "晃动放大指针",
-                detail: "从桌面晃进菜单时继续放大；拖动、画圈与全屏不会触发。",
+                detail: "从桌面晃进菜单时继续放大；拖动与画圈不会触发。",
                 isOn: binding(\.finderEnabled)
             )
             .warmCard(padding: 13)
+
+            ToggleRow(
+                title: "全屏时也允许摇晃寻找",
+                detail: "默认关闭；开启后可覆盖全屏静态避让，让快速晃动继续放大、拉伸并显示星星。",
+                isOn: binding(\.finderInFullscreen)
+            )
+            .warmCard(padding: 13)
+            .disabled(!model.settings.finderEnabled)
+            .opacity(model.settings.finderEnabled ? 1 : 0.55)
 
             VStack(alignment: .leading, spacing: 13) {
                 Text("放大上限")
@@ -704,7 +713,7 @@ struct SettingsView: View {
             .disabled(!model.settings.finderEnabled)
             .opacity(model.settings.finderEnabled ? 1 : 0.55)
 
-            Text("单向移动、拖动和全屏时不会触发。点击或按键后，指针会快速缩回原大小。")
+            Text("单向移动、拖动和未开启“全屏时也允许摇晃寻找”时的全屏画面不会触发。点击或按键后，指针会快速缩回原大小。")
                 .font(.system(size: 11))
                 .foregroundStyle(Warm.muted)
         }
