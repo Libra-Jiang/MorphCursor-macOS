@@ -222,8 +222,6 @@ final class OverlayController {
     private var isIdle = false
     private var settledSince: CFTimeInterval = 0
     private var pendingFinderInterrupt = false
-    private var screenshotYieldUntil: CFTimeInterval = 0
-    private var screenshotYieldActive = false
     private var currentScreenFrame: CGRect?
     private var currentBackingScale: CGFloat = 0
     private var scheduledRefreshRate = 0
@@ -476,12 +474,7 @@ final class OverlayController {
 
     private func handleInputEvent(_ event: GlobalInputEvent) {
         switch event {
-        case .keyDown(let keyCode, let modifiers):
-            if [20, 21, 23].contains(keyCode)
-                && modifiers.contains(.command)
-                && modifiers.contains(.shift) {
-                beginScreenshotYield()
-            }
+        case .keyDown:
             if finder.frame.active && !finder.frame.retracting {
                 pendingFinderInterrupt = true
             }
@@ -496,16 +489,6 @@ final class OverlayController {
         case .keyUp, .modifiersChanged:
             break
         }
-    }
-
-    private func beginScreenshotYield() {
-        screenshotYieldUntil = CACurrentMediaTime() + 2.5
-        finder.reset()
-        pendingFinderInterrupt = false
-        hideOverlayAndRestoreNative()
-        lastSnapshot = nil
-        resetFollowOnResume = true
-        wake()
     }
 
     private func tick() {
@@ -579,22 +562,6 @@ final class OverlayController {
             lastFullscreenCheck = now
         }
 
-        let screenshotActive = protectedSurface?.kind == .screenshotUI
-            || now < screenshotYieldUntil
-        if screenshotActive {
-            screenshotYieldActive = true
-            hideOverlayAndRestoreNative()
-            lastSnapshot = snapshot
-            previousLeft = snapshot.leftButtonDown
-            previousRight = snapshot.rightButtonDown
-            previousMiddle = snapshot.middleButtonDown
-            return
-        }
-        if screenshotYieldActive {
-            screenshotYieldActive = false
-            environmentChanged = true
-        }
-
         if environmentChanged {
             wakeJustTriggered = true
             pacer.reset()
@@ -627,8 +594,12 @@ final class OverlayController {
             : smoothedFrameMilliseconds * 0.9 + frameMilliseconds * 0.1
         let frameStart = CACurrentMediaTime()
 
-        let stateKnown = snapshot.state != .unknown
-        let isProtected = protectedSurface != nil
+        let screenshotSurfaceActive = protectedSurface?.kind == .screenshotUI
+        let renderState = screenshotSurfaceActive && snapshot.state == .unknown
+            ? CursorState.arrow
+            : snapshot.state
+        let stateKnown = renderState != .unknown
+        let isProtected = protectedSurface != nil && !screenshotSurfaceActive
         let shellFallback = !isProtected || settings.shellCursorFallback
         let drawOverlay = stateKnown && shellFallback
         guard drawOverlay else {
@@ -735,7 +706,7 @@ final class OverlayController {
         surface.setFinder(finding)
         surface.updateCursor(
             at: CGPoint(x: anchor, y: anchor),
-            state: snapshot.state,
+            state: renderState,
             leftPressed: !effectiveStaticMode && snapshot.leftButtonDown,
             rightPressed: !effectiveStaticMode && snapshot.rightButtonDown,
             middlePressed: !effectiveStaticMode && snapshot.middleButtonDown,

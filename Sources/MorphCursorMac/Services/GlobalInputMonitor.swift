@@ -26,8 +26,6 @@ public enum KeyboardMonitoringMode: String, Equatable, Sendable {
 }
 
 public final class GlobalInputMonitor {
-    private static let screenshotKeyCodes = [20, 21, 23]
-
     public var onEvent: ((GlobalInputEvent) -> Void)?
     public var onMouseActivity: (() -> Void)?
 
@@ -43,8 +41,6 @@ public final class GlobalInputMonitor {
     private var keyPollingTimer: DispatchSourceTimer?
     private var previousKeyStates = [Bool](repeating: false, count: 128)
     private var previousPolledModifiers: NSEvent.ModifierFlags = []
-    private var screenshotPollingTimer: DispatchSourceTimer?
-    private var previousScreenshotKeyStates = [Bool](repeating: false, count: 3)
     private let keyPollingQueue = DispatchQueue(
         label: "MorphCursorMac.GlobalInputMonitor.keyPolling",
         qos: .utility
@@ -64,7 +60,6 @@ public final class GlobalInputMonitor {
         if !isMonitoring {
             installMouseMonitors()
             isMonitoring = true
-            startScreenshotHotkeyPolling()
         }
         if includeKeyboard {
             _ = startKeyboardMonitoring(requestPermission: false, allowPollingFallback: true)
@@ -72,8 +67,7 @@ public final class GlobalInputMonitor {
     }
 
     public func stop() {
-        stopKeyboardMonitoring(restartScreenshotPolling: false)
-        stopScreenshotHotkeyPolling()
+        stopKeyboardMonitoring()
         let global = globalMouseMonitors
         let local = localMouseMonitors
         globalMouseMonitors.removeAll()
@@ -93,7 +87,7 @@ public final class GlobalInputMonitor {
            CGPreflightListenEventAccess() {
             return true
         }
-        stopKeyboardMonitoring(restartScreenshotPolling: false)
+        stopKeyboardMonitoring()
 
         var hasPermission = CGPreflightListenEventAccess()
         if !hasPermission, requestPermission {
@@ -101,20 +95,15 @@ public final class GlobalInputMonitor {
         }
 
         if hasPermission, installKeyboardEventTap() {
-            stopScreenshotHotkeyPolling()
             keyboardMonitoringMode = .globalMonitor
             return true
         }
         if allowPollingFallback {
-            stopScreenshotHotkeyPolling()
             startKeyPolling()
             keyboardMonitoringMode = .polling
             return true
         }
         keyboardMonitoringMode = .none
-        if isMonitoring {
-            startScreenshotHotkeyPolling()
-        }
         return false
     }
 
@@ -124,10 +113,6 @@ public final class GlobalInputMonitor {
     }
 
     public func stopKeyboardMonitoring() {
-        stopKeyboardMonitoring(restartScreenshotPolling: true)
-    }
-
-    private func stopKeyboardMonitoring(restartScreenshotPolling: Bool) {
         if let keyEventTapSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), keyEventTapSource, .commonModes)
             self.keyEventTapSource = nil
@@ -140,9 +125,6 @@ public final class GlobalInputMonitor {
         keyPollingTimer?.cancel()
         keyPollingTimer = nil
         keyboardMonitoringMode = .none
-        if restartScreenshotPolling, isMonitoring {
-            startScreenshotHotkeyPolling()
-        }
     }
 
     public func currentButtonStates() -> (left: Bool, right: Bool, middle: Bool) {
@@ -222,51 +204,6 @@ public final class GlobalInputMonitor {
         }
         keyPollingTimer = timer
         timer.resume()
-    }
-
-    private func startScreenshotHotkeyPolling() {
-        guard isMonitoring,
-              keyboardMonitoringMode == .none,
-              screenshotPollingTimer == nil else {
-            return
-        }
-        previousScreenshotKeyStates = Self.scanScreenshotKeyStates()
-        let timer = DispatchSource.makeTimerSource(queue: keyPollingQueue)
-        timer.schedule(
-            deadline: .now() + .milliseconds(50),
-            repeating: .milliseconds(50),
-            leeway: .milliseconds(10)
-        )
-        timer.setEventHandler { [weak self] in
-            self?.pollScreenshotHotkeys()
-        }
-        screenshotPollingTimer = timer
-        timer.resume()
-    }
-
-    private func stopScreenshotHotkeyPolling() {
-        screenshotPollingTimer?.cancel()
-        screenshotPollingTimer = nil
-    }
-
-    private func pollScreenshotHotkeys() {
-        let modifiers = currentModifiers()
-        let current = Self.scanScreenshotKeyStates()
-        let previous = previousScreenshotKeyStates
-        previousScreenshotKeyStates = current
-        guard modifiers.contains([.command, .shift]) else {
-            return
-        }
-        for index in current.indices
-        where current[index] && !previous[index] {
-            deliver(
-                .keyDown(
-                    keyCode: UInt16(Self.screenshotKeyCodes[index]),
-                    modifiers: modifiers
-                ),
-                isMouseEvent: false
-            )
-        }
     }
 
     private func pollKeyboardState() {
@@ -413,12 +350,6 @@ public final class GlobalInputMonitor {
     private static func scanKeyStates() -> [Bool] {
         (0..<128).map { index in
             CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(index))
-        }
-    }
-
-    private static func scanScreenshotKeyStates() -> [Bool] {
-        screenshotKeyCodes.map { keyCode in
-            CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(keyCode))
         }
     }
 

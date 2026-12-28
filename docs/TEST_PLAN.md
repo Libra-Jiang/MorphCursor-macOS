@@ -46,13 +46,14 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 6. 双显示器环境：正常退出、强制终止主进程后 guard 自动恢复、更新重启后均确认原生光标可见，无残留进程。
 7. 真实线上升级：v1.0.0 设置页“检查更新 → 立即更新”成功安装 v1.0.1；版本、签名、备份与 `--updated-from` 重启参数正确。
 8. UI 布局回归：设置侧栏预览与交互试验场边距完整，无左侧裁切；第四预设显示为“经典箭头”，主题内部 ID 仍为 `WindowsClassic`。
-9. 权限回归：macOS 27「设备控制和数据访问」与「输入监控」两个直达 URL 分别打开对应页面；TCC 已开启但当前 ad-hoc 签名未生效时显示「系统已开启 · 待重新确认」。
-10. 截图回归：覆盖层 `sharingType = .none`，全屏截图不包含主题指针；截图 App 激活时覆盖层退出并恢复原生光标，关闭截图界面后约 1 秒内恢复主题指针；退出应用后原生光标可见。
+9. 权限回归：macOS 27「设备控制和数据访问」与「输入监控」两个直达 URL 分别打开对应页面；TCC 已开启但当前 ad-hoc 签名未生效时显示「系统已开启 · 待重新确认」，并明确提示仅重启无效、需关闭再开启或移除重加。运行态验证须用 LaunchServices 启动（而非 shell 直接执行 diagnostics，子进程可能继承终端 TCC）。
+10. 截图回归：覆盖层 `sharingType = .none`，截图选区内外都持续显示主题指针；交互式框选 `1002×802` 捕获图不含主题指针；数字选窗阶段主题指针可见；退出应用后原生光标可见。
 11. 全屏寻找回归：真实全屏画面下关闭 `finderInFullscreen` 时快速晃动保持普通尺寸；开启后放大并进入动画，停止晃动后回复普通尺寸；星星时序由 `RenderingTests` 覆盖，保护界面仍保持阻塞。
 12. 性能回归：同一小窗前台与连续平滑测试轨迹下，v1.0.4 基线 CPU 约 `14–31%`、内存约 `122MB`；v1.0.5 最终包 CPU 约 `2.3–4.2%`、physical footprint `26.9MB`（peak `28.1MB`），采样中无 `CA::CG::Queue`、`CABackingStoreGetFrontTexture` 或 `copy_image` 热点。
 13. 双屏回归：指针移入第二屏后全屏覆盖面板切换到对应 `NSScreen.frame`，子图层使用屏内局部坐标；第二屏截图确认主题指针位置与方向正确。
 14. 新渲染路径截图回归：固定全屏面板设置 `sharingType = .none` 后，截屏裁剪区域不包含主题指针；临时开启 `sharingType = .readWrite` 时可见方向正常、Finder 放大与普通指针，并已恢复为 `.none`。
 15. 设置页切换回归：修复前 `NSSliderTickMarks._rebuildTickMarkRectCache` 导致运动页采样约 271ms 卡顿；v1.0.6 连续 `NSSlider` + 常驻页面后 tick 热点为 0，五页 AXPress 约 `25–40ms`，真实鼠标逐页点击与截图正常；方向键与 AXIncrement/Decrement 均按原 step（刷新率 140↔141）、拖动手感正常；AX 树仅暴露当前页，Finder 预览延迟启动且停止后内存回落。
+16. v1.0.7 截图选区回归：截图 App 激活后覆盖层面板保持 onscreen，选区内外移动不再出现原生指针闪现/消失；系统光标指纹未知时继续绘制主题箭头；完成区域截图后覆盖层保持显示，退出截图无原生光标闪烁。
 
 ## 发布前检查
 

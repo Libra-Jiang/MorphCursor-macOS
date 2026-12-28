@@ -43,7 +43,7 @@ MorphCursor for macOS 是 [WinterKk2/MorphCursor v7.3.4](https://github.com/Wint
 
 发布包未使用 Developer ID 签名或 Apple 公证，首次启动可能出现 Gatekeeper 提示。也可以直接使用公开源码本地构建。
 
-macOS 27 的辅助功能页名为「设备控制和数据访问」。若系统设置中 MorphCursor 开关已开启，但应用显示「系统已开启 · 待重新确认」，这是 ad-hoc 签名更新后系统仍保留旧代码要求的常见状态：请关闭再开启该开关（需触控 ID/密码），或用列表左下角“−”移除后重新添加 MorphCursor；输入监控页未列出应用时，用“+”添加并开启。
+macOS 27 的辅助功能页名为「设备控制和数据访问」。若系统设置中 MorphCursor 开关已开启，但应用显示「系统已开启 · 待重新确认」，这是 ad-hoc 签名更新后系统仍保留旧代码要求的常见状态；仅重启应用无效。请分别关闭再开启两个开关（需触控 ID/密码），或用列表左下角“−”移除后重新添加当前 MorphCursor；输入监控页未列出应用时，用“+”添加并开启。
 
 ## 权限与隐私
 
@@ -124,7 +124,7 @@ open "/Applications/MorphCursor.app"
 macOS 没有 Windows 的 `SetSystemCursor`、UIAccess、注册表系统指针方案或安全桌面公开接口。本项目的处理方式：
 
 - 通过 `NSCursor.currentSystem` 的图像指纹识别内置光标，用高层级透明覆盖层绘制主题指针，并用 `CGDisplayHideCursor` / `CGDisplayShowCursor` 隐藏与恢复原生光标。
-- 覆盖层不参与屏幕捕获；macOS 截图工具或 ⌘⇧3/4/5 激活时自动恢复原生光标，退出截图后恢复主题指针。
+- 覆盖层不参与屏幕捕获；截图选区内外都持续显示主题指针，截图结果中不会包含该指针。
 - 未知或自定义光标、安全输入、锁屏 / 登录界面回退原生指针。
 - Wait / AppStarting / Help / Up / 自定义对角缩放等无稳定公开常量的状态在预览与试验场中完整可用，实时识别采用公开光标与系统表面检测的最佳努力策略。
 - 全屏检测使用前台应用窗口覆盖整屏的启发式；隐藏菜单栏的非全屏窗口可能被判定为全屏。

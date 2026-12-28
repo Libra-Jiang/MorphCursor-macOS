@@ -842,12 +842,6 @@ struct SettingsView: View {
                         model.requestPermissions(.accessibility)
                     }
                 )
-                if model.accessibilityTCCGranted && !model.accessibilityTrusted {
-                    Text("系统设置中的开关已开启，但当前版本签名尚未被 macOS 重新确认。请关闭再开启开关（需触控 ID/密码），或点“−”移除后重新添加 MorphCursor。")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Warm.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 PermissionStatusRow(
                     title: PermissionKind.inputMonitoring.title,
                     detail: PermissionKind.inputMonitoring.detail,
@@ -865,7 +859,13 @@ struct SettingsView: View {
                         .foregroundStyle(Warm.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("未授权时，基础动画、覆盖层、菜单栏与 ⌃⌥M 热键仍可工作；点击和按键打断可能延迟。若系统开关已开启但状态仍显示“待重新确认”，请重启 MorphCursor。")
+                if hasStalePermissionGrant {
+                    Text("系统设置中保留的是旧版本的授权，但当前构建的签名尚未被 macOS 确认。这通常发生在应用更新或重新构建后；仅重启无效。请分别关闭再开启上方开关（需触控 ID/密码），或用“−”移除后重新添加当前的 MorphCursor。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Warm.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("未授权时，基础动画、覆盖层、菜单栏与 ⌃⌥M 热键仍可工作；点击和按键打断可能延迟。若显示“待重新确认”，仅重启 MorphCursor 不会更新旧签名授权，请按上方步骤重新确认。")
                     .font(.system(size: 11))
                     .foregroundStyle(Warm.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1129,6 +1129,11 @@ struct SettingsView: View {
         default:
             return "明显拉伸，在折返时挤压回弹。"
         }
+    }
+
+    private var hasStalePermissionGrant: Bool {
+        (model.accessibilityTCCGranted && !model.accessibilityTrusted)
+            || (model.inputMonitoringTCCGranted && !model.inputMonitoringTrusted)
     }
 
     private func binding<Value>(
