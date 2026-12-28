@@ -1,4 +1,11 @@
-# MorphCursor macOS v1.0.5
+# MorphCursor macOS v1.0.6
+
+## v1.0.6
+
+- **修复设置页切换卡顿** 定位到 SwiftUI 离散 `Slider(step:)` 在 macOS 上生成上千个原生 `NSSlider` tick mark，切页时递归重建造成 100–300ms 主线程停顿；现改为无 tick mark 的连续 `NSSlider`，保留鼠标拖动、方向键与 VoiceOver 按原 `step` 精确增减。
+- **减少切页响应开销** 五个设置页保持挂载并通过可访问性/交互隐藏非当前页，避免每次切换销毁重建整套 AppKit 控件；寻找指针自动预览延迟 120ms 启动，缩放数值单独观察，避免 60Hz 刷新整个设置页。
+- **权限探针不再阻塞** 1.5 秒权限检查移出主线程并仅在系统设置页运行，运行态已授权时跳过 `tccutil`；重复状态不再触发 SwiftUI 刷新，异步刷新会合并后续请求。
+- **回归** 本机 `NSSlider layout` / tick cache 热点由约 271ms 降至 0；五页 AXPress 切页约 `25–40ms`；鼠标连续点击、拖动、方向键、AX 增减、五页截图、Finder 预览及权限刷新均已复验。
 
 ## v1.0.5
 
@@ -52,7 +59,7 @@ macOS 没有 Win32 `SetSystemCursor`、UIAccess 或安全桌面的公开等价�
 
 ## 安装
 
-1. 下载 `MorphCursor-1.0.5-macos-arm64.zip` 并解压。
+1. 下载 `MorphCursor-1.0.6-macos-arm64.zip` 并解压。
 2. 将 `MorphCursor.app` 移到 `/Applications`。
 3. 首次打开后，在菜单栏图标中选择“辅助功能与输入监控…”，按提示授权。
 4. 使用 `⌃⌥M` 随时暂停或继续动画；退出菜单项会恢复原生指针。

@@ -39,6 +39,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var inputMonitoringTrusted = false
     @Published private(set) var accessibilityTCCGranted = false
     @Published private(set) var inputMonitoringTCCGranted = false
+    @Published private(set) var permissionsChecking = true
 
     let store: SettingsStore
     let updateService: UpdateService
@@ -66,6 +67,12 @@ final class AppModel: ObservableObject {
         updateStatusText = "检查 GitHub 上的最新正式版"
         statusMessage = "自动保存已开启"
         updateService = UpdateService()
+        let runtime = PermissionProbe.runtimeTrust()
+        accessibilityTrusted = runtime.accessibility
+        inputMonitoringTrusted = runtime.inputMonitoring
+        accessibilityTCCGranted = runtime.accessibility
+        inputMonitoringTCCGranted = runtime.inputMonitoring
+        permissionsChecking = !(runtime.accessibility && runtime.inputMonitoring)
     }
 
     var currentVersion: String {
@@ -209,6 +216,14 @@ final class AppModel: ObservableObject {
         accessibilityTCC: Bool,
         inputMonitoringTCC: Bool
     ) {
+        guard permissionsChecking
+            || accessibilityTrusted != accessibility
+            || inputMonitoringTrusted != inputMonitoring
+            || accessibilityTCCGranted != accessibilityTCC
+            || inputMonitoringTCCGranted != inputMonitoringTCC else {
+            return
+        }
+        permissionsChecking = false
         accessibilityTrusted = accessibility
         inputMonitoringTrusted = inputMonitoring
         accessibilityTCCGranted = accessibilityTCC

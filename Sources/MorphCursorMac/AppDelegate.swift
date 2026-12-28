@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var autoUpdateTask: Task<Void, Never>?
     private var smokeTestTask: Task<Void, Never>?
     private var permissionTimer: Timer?
+    private var permissionProbeInFlight = false
+    private var permissionRefreshPending = false
 
     init(arguments: [String]) {
         self.arguments = arguments
@@ -79,7 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshPermissions()
         let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.settingsWindow.isWindowVisible else {
+                guard let self,
+                      self.settingsWindow.isWindowVisible,
+                      self.model.selectedPage == .system else {
                     return
                 }
                 self.refreshPermissions()
@@ -190,14 +194,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshPermissions() {
-        let probe = PermissionProbe.probe()
-        model.updatePermissionState(
-            accessibility: probe.accessibilityRuntime,
-            inputMonitoring: probe.inputMonitoringRuntime,
-            accessibilityTCC: probe.accessibilityTCC,
-            inputMonitoringTCC: probe.inputMonitoringTCC
-        )
-        overlay.refreshKeyboardMonitoring()
+        guard !permissionProbeInFlight else {
+            permissionRefreshPending = true
+            return
+        }
+        permissionProbeInFlight = true
+        Task.detached(priority: .utility) {
+            let probe = PermissionProbe.probe()
+            await MainActor.run { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.permissionProbeInFlight = false
+                self.model.updatePermissionState(
+                    accessibility: probe.accessibilityRuntime,
+                    inputMonitoring: probe.inputMonitoringRuntime,
+                    accessibilityTCC: probe.accessibilityTCC,
+                    inputMonitoringTCC: probe.inputMonitoringTCC
+                )
+                self.overlay.refreshKeyboardMonitoring()
+                if self.permissionRefreshPending {
+                    self.permissionRefreshPending = false
+                    self.refreshPermissions()
+                }
+            }
+        }
     }
 
     private func openPermissions(_ kind: PermissionKind = .accessibility) {

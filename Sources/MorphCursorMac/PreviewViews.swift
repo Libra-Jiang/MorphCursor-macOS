@@ -38,11 +38,37 @@ final class FinderPreviewModel: ObservableObject {
     @Published var playToken = 0
     @Published var fast = true
     @Published var shownZoom = 1.0
+    private var scheduledRequest = 0
+    private var scheduledTask: Task<Void, Never>?
 
     func play(fast: Bool) {
+        scheduledRequest &+= 1
+        scheduledTask?.cancel()
+        scheduledTask = nil
         self.fast = fast
         shownZoom = 1
         playToken += 1
+    }
+
+    func schedulePlay(fast: Bool, delayNanoseconds: UInt64 = 120_000_000) {
+        scheduledRequest &+= 1
+        let request = scheduledRequest
+        scheduledTask?.cancel()
+        scheduledTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNanoseconds)
+            guard !Task.isCancelled,
+                  let self,
+                  request == self.scheduledRequest else {
+                return
+            }
+            self.play(fast: fast)
+        }
+    }
+
+    func cancelScheduledPlay() {
+        scheduledRequest &+= 1
+        scheduledTask?.cancel()
+        scheduledTask = nil
     }
 }
 
@@ -326,6 +352,7 @@ final class FinderPreviewNSView: NSView {
     private var fast = true
     private var lastPlayToken = 0
     private var lastShownZoom = 1.0
+    private var hasSyncedModel = false
 
     override var isFlipped: Bool { false }
 
@@ -354,6 +381,12 @@ final class FinderPreviewNSView: NSView {
     func sync(with model: FinderPreviewModel?) {
         self.model = model
         guard let model else {
+            return
+        }
+        guard hasSyncedModel else {
+            hasSyncedModel = true
+            lastPlayToken = model.playToken
+            lastShownZoom = model.shownZoom
             return
         }
         if model.playToken != lastPlayToken {
@@ -427,7 +460,8 @@ final class FinderPreviewNSView: NSView {
     func advance(to seconds: Double) {
         let dt = 1.0 / 120.0
         let target = Int(min(3, seconds) / dt)
-        while sample < target {
+        let allowedEnd = min(target, sample + 8)
+        while sample < allowedEnd {
             if sample == 0 {
                 _ = finder.step(
                     position: .zero,

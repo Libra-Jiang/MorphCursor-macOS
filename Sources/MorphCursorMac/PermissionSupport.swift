@@ -60,7 +60,7 @@ enum PermissionKind: Equatable {
     }
 }
 
-struct PermissionProbeResult: Equatable {
+struct PermissionProbeResult: Equatable, Sendable {
     let accessibilityRuntime: Bool
     let inputMonitoringRuntime: Bool
     let accessibilityTCC: Bool
@@ -68,11 +68,29 @@ struct PermissionProbeResult: Equatable {
 }
 
 enum PermissionProbe {
+    static func runtimeTrust() -> (accessibility: Bool, inputMonitoring: Bool) {
+        (
+            AXIsProcessTrusted(),
+            CGPreflightListenEventAccess()
+        )
+    }
+
     static func probe() -> PermissionProbeResult {
+        let runtime = runtimeTrust()
+        let accessibilityRuntime = runtime.accessibility
+        let inputMonitoringRuntime = runtime.inputMonitoring
+        if accessibilityRuntime && inputMonitoringRuntime {
+            return PermissionProbeResult(
+                accessibilityRuntime: true,
+                inputMonitoringRuntime: true,
+                accessibilityTCC: true,
+                inputMonitoringTCC: true
+            )
+        }
         let granted = grantedServices()
         return PermissionProbeResult(
-            accessibilityRuntime: AXIsProcessTrusted(),
-            inputMonitoringRuntime: CGPreflightListenEventAccess(),
+            accessibilityRuntime: accessibilityRuntime,
+            inputMonitoringRuntime: inputMonitoringRuntime,
             accessibilityTCC: granted.contains(PermissionKind.accessibility.tccServiceName),
             inputMonitoringTCC: granted.contains(PermissionKind.inputMonitoring.tccServiceName)
         )

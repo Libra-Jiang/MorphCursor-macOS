@@ -52,6 +52,7 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 12. 性能回归：同一小窗前台与连续平滑测试轨迹下，v1.0.4 基线 CPU 约 `14–31%`、内存约 `122MB`；v1.0.5 最终包 CPU 约 `2.3–4.2%`、physical footprint `26.9MB`（peak `28.1MB`），采样中无 `CA::CG::Queue`、`CABackingStoreGetFrontTexture` 或 `copy_image` 热点。
 13. 双屏回归：指针移入第二屏后全屏覆盖面板切换到对应 `NSScreen.frame`，子图层使用屏内局部坐标；第二屏截图确认主题指针位置与方向正确。
 14. 新渲染路径截图回归：固定全屏面板设置 `sharingType = .none` 后，截屏裁剪区域不包含主题指针；临时开启 `sharingType = .readWrite` 时可见方向正常、Finder 放大与普通指针，并已恢复为 `.none`。
+15. 设置页切换回归：修复前 `NSSliderTickMarks._rebuildTickMarkRectCache` 导致运动页采样约 271ms 卡顿；v1.0.6 连续 `NSSlider` + 常驻页面后 tick 热点为 0，五页 AXPress 约 `25–40ms`，真实鼠标逐页点击与截图正常；方向键与 AXIncrement/Decrement 均按原 step（刷新率 140↔141）、拖动手感正常；AX 树仅暴露当前页，Finder 预览延迟启动且停止后内存回落。
 
 ## 发布前检查
 
@@ -72,4 +73,5 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 - 全屏视频或游戏自动避让；关闭开关后恢复动画。
 - 「寻找指针」全屏独立开关打开后，在全屏视频/游戏中快速晃动可放大，关闭后恢复全屏阻塞。
 - 多显示器不同缩放、跨屏移动与休眠唤醒。
+- 连续切换五个设置页、拖动全部滑杆，以及用方向键/VoiceOver 调整数值。
 - 主题导入导出、登录启动、单实例唤醒、退出恢复与异常退出恢复。

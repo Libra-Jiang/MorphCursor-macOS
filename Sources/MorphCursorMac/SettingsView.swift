@@ -13,8 +13,8 @@ final class SettingsUIState: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
-    @ObservedObject var pointerPreview: PointerPreviewModel
-    @ObservedObject var finderPreview: FinderPreviewModel
+    let pointerPreview: PointerPreviewModel
+    let finderPreview: FinderPreviewModel
     @ObservedObject var uiState: SettingsUIState
 
     let onClose: () -> Void
@@ -53,17 +53,25 @@ struct SettingsView: View {
         }
         .onChange(of: model.settings.finderEnabled) { enabled in
             if enabled && model.selectedPage == .finder {
-                finderPreview.play(fast: true)
+                scheduleFinderPreview()
+            } else if !enabled {
+                finderPreview.cancelScheduledPlay()
             }
         }
         .onChange(of: model.selectedPage) { page in
+            NSApp.keyWindow?.makeFirstResponder(nil)
             if page == .finder && model.settings.finderEnabled {
-                finderPreview.play(fast: true)
+                scheduleFinderPreview()
+            } else {
+                finderPreview.cancelScheduledPlay()
+                if page == .system {
+                    model.refreshPermissions()
+                }
             }
         }
         .onAppear {
             if model.selectedPage == .finder && model.settings.finderEnabled {
-                finderPreview.play(fast: true)
+                scheduleFinderPreview()
             }
         }
         .alert(
@@ -169,9 +177,7 @@ struct SettingsView: View {
                 }
                 Spacer()
                 if model.selectedPage == .finder {
-                    Text("\(String(format: "%.1f", finderPreview.shownZoom))×")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Warm.pineDeep)
+                    FinderZoomLabel(model: finderPreview)
                 } else {
                     Text(AppModel.displayName(for: model.settings.preset))
                         .font(.system(size: 11, weight: .medium))
@@ -331,26 +337,35 @@ struct SettingsView: View {
     }
 
     private var pagePane: some View {
-        ScrollView {
+        ZStack {
+            pageLayer(.appearance, content: appearancePage)
+            pageLayer(.buttons, content: buttonsPage)
+            pageLayer(.motion, content: motionPage)
+            pageLayer(.finder, content: finderPage)
+            pageLayer(.system, content: systemPage)
+        }
+        .background(Warm.background)
+        .clipped()
+    }
+
+    private func pageLayer<Content: View>(
+        _ page: SettingsPage,
+        content: Content
+    ) -> some View {
+        let selected = model.selectedPage == page
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                switch model.selectedPage {
-                case .appearance:
-                    appearancePage
-                case .buttons:
-                    buttonsPage
-                case .motion:
-                    motionPage
-                case .finder:
-                    finderPage
-                case .system:
-                    systemPage
-                }
+                content
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Warm.background)
+        .opacity(selected ? 1 : 0)
+        .allowsHitTesting(selected)
+        .disabled(!selected)
+        .accessibilityHidden(!selected)
+        .zIndex(selected ? 1 : 0)
     }
 
     private var appearancePage: some View {
@@ -821,6 +836,7 @@ struct SettingsView: View {
                     detail: PermissionKind.accessibility.detail,
                     granted: model.accessibilityTrusted,
                     tccGranted: model.accessibilityTCCGranted,
+                    checking: model.permissionsChecking,
                     actionTitle: PermissionKind.accessibility.actionTitle,
                     action: {
                         model.requestPermissions(.accessibility)
@@ -837,6 +853,7 @@ struct SettingsView: View {
                     detail: PermissionKind.inputMonitoring.detail,
                     granted: model.inputMonitoringTrusted,
                     tccGranted: model.inputMonitoringTCCGranted,
+                    checking: model.permissionsChecking,
                     actionTitle: PermissionKind.inputMonitoring.actionTitle,
                     action: {
                         model.requestPermissions(.inputMonitoring)
@@ -1020,6 +1037,9 @@ struct SettingsView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .onChange(of: selection.wrappedValue) { _ in
+                guard model.selectedPage == .buttons else {
+                    return
+                }
                 pointerPreview.press(button)
             }
         }
@@ -1079,6 +1099,10 @@ struct SettingsView: View {
             $0.followFrequency = profile.frequency
             $0.dampingRatio = profile.damping
         }
+    }
+
+    private func scheduleFinderPreview() {
+        finderPreview.schedulePlay(fast: true)
     }
 
     private var colorModeHint: String {
@@ -1181,12 +1205,160 @@ private struct SettingSlider: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Warm.ink)
                 .frame(width: 118, alignment: .leading)
-            Slider(value: value, in: range, step: step)
-                .tint(Warm.pine)
+            SteppedSlider(
+                value: snappedValue,
+                range: range,
+                step: step
+            )
+            .frame(height: 20)
             Text(valueText)
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundStyle(Warm.muted)
                 .frame(width: 68, alignment: .trailing)
+        }
+    }
+
+    private var snappedValue: Binding<Double> {
+        Binding(
+            get: { value.wrappedValue },
+            set: setSnapped
+        )
+    }
+
+    private func setSnapped(_ rawValue: Double) {
+        let clamped = min(max(rawValue, range.lowerBound), range.upperBound)
+        let next: Double
+        if step > 0 {
+            let stepped = range.lowerBound
+                + ((clamped - range.lowerBound) / step).rounded() * step
+            next = (min(max(stepped, range.lowerBound), range.upperBound)
+                * 1_000_000).rounded() / 1_000_000
+        } else {
+            next = clamped
+        }
+        guard abs(next - value.wrappedValue) > 0.000_000_1 else {
+            return
+        }
+        value.wrappedValue = next
+    }
+}
+
+private struct FinderZoomLabel: View {
+    @ObservedObject var model: FinderPreviewModel
+
+    var body: some View {
+        Text("\(String(format: "%.1f", model.shownZoom))×")
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .foregroundStyle(Warm.pineDeep)
+    }
+}
+
+private final class SteppedNSSlider: NSSlider {
+    var stepValue: Double = 1
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        numberOfTickMarks = 0
+        allowsTickMarkValuesOnly = false
+        isContinuous = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 123, 125:
+            adjust(by: -stepValue)
+        case 124, 126:
+            adjust(by: stepValue)
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        adjust(by: stepValue)
+        return true
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        adjust(by: -stepValue)
+        return true
+    }
+
+    private func adjust(by delta: Double) {
+        let next = min(max(doubleValue + delta, minValue), maxValue)
+        guard abs(next - doubleValue) > 0.000_000_1 else {
+            return
+        }
+        doubleValue = next
+        _ = sendAction(action, to: target)
+    }
+}
+
+private struct SteppedSlider: NSViewRepresentable {
+    let value: Binding<Double>
+    let range: ClosedRange<Double>
+    let step: Double
+
+    final class Coordinator: NSObject {
+        var value: Binding<Double>
+        var step: Double
+
+        init(value: Binding<Double>, step: Double) {
+            self.value = value
+            self.step = step
+        }
+
+        @objc func changed(_ sender: NSSlider) {
+            let snapped: Double
+            if step > 0 {
+                let stepped = sender.minValue
+                    + ((sender.doubleValue - sender.minValue) / step).rounded() * step
+                snapped = (min(max(stepped, sender.minValue), sender.maxValue)
+                    * 1_000_000).rounded() / 1_000_000
+            } else {
+                snapped = sender.doubleValue
+            }
+            if abs(snapped - value.wrappedValue) > 0.000_000_1 {
+                value.wrappedValue = snapped
+            }
+            if abs(snapped - sender.doubleValue) > 0.000_000_1 {
+                sender.doubleValue = snapped
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(value: value, step: step)
+    }
+
+    func makeNSView(context: Context) -> SteppedNSSlider {
+        let slider = SteppedNSSlider(frame: .zero)
+        slider.minValue = range.lowerBound
+        slider.maxValue = range.upperBound
+        slider.stepValue = step
+        slider.altIncrementValue = step
+        slider.trackFillColor = NSColor(Warm.pine)
+        slider.target = context.coordinator
+        slider.action = #selector(Coordinator.changed(_:))
+        slider.doubleValue = value.wrappedValue
+        slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        slider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return slider
+    }
+
+    func updateNSView(_ nsView: SteppedNSSlider, context: Context) {
+        context.coordinator.value = value
+        context.coordinator.step = step
+        nsView.minValue = range.lowerBound
+        nsView.maxValue = range.upperBound
+        nsView.stepValue = step
+        nsView.altIncrementValue = step
+        if abs(nsView.doubleValue - value.wrappedValue) > 0.000_000_1 {
+            nsView.doubleValue = value.wrappedValue
         }
     }
 }
@@ -1222,10 +1394,14 @@ private struct PermissionStatusRow: View {
     let detail: String
     let granted: Bool
     let tccGranted: Bool
+    var checking = false
     let actionTitle: String
     let action: () -> Void
 
     private var statusText: String {
+        if checking {
+            return "正在检查…"
+        }
         if granted {
             return "已授权"
         }
@@ -1235,7 +1411,7 @@ private struct PermissionStatusRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(granted ? Warm.pine : Warm.warning)
+                .fill(checking ? Warm.muted : (granted ? Warm.pine : Warm.warning))
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
@@ -1249,7 +1425,11 @@ private struct PermissionStatusRow: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(statusText)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(granted ? Warm.pineDeep : Warm.warning)
+                    .foregroundStyle(
+                        checking
+                            ? Warm.muted
+                            : (granted ? Warm.pineDeep : Warm.warning)
+                    )
                 Button(actionTitle, action: action)
                     .buttonStyle(WarmSecondaryButtonStyle(compact: true))
             }
@@ -1307,6 +1487,7 @@ private final class HexColorFieldView: NSView {
 
 private struct HexColorField: NSViewRepresentable {
     let hex: Binding<String>
+    @Environment(\.isEnabled) private var isEnabled
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var binding: Binding<String>
@@ -1350,12 +1531,14 @@ private struct HexColorField: NSViewRepresentable {
         view.textField.delegate = context.coordinator
         view.textField.target = context.coordinator
         view.textField.action = #selector(Coordinator.commitAction(_:))
+        view.textField.isEnabled = isEnabled
         view.setValid(CursorSettings.isHexColor(hex.wrappedValue))
         return view
     }
 
     func updateNSView(_ nsView: HexColorFieldView, context: Context) {
         context.coordinator.binding = hex
+        nsView.textField.isEnabled = isEnabled
         if nsView.textField.currentEditor() == nil,
            nsView.textField.stringValue != hex.wrappedValue {
             nsView.textField.stringValue = hex.wrappedValue
