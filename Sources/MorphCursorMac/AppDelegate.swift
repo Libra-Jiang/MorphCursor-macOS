@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         model = AppModel()
         releaseNotesWindow = ReleaseNotesWindowController()
-        overlay = OverlayController(settings: model.settings)
+        overlay = OverlayController(settings: model.settings, hybrid: arguments.contains("--hybrid"))
         settingsWindow = SettingsWindowController(model: model)
         bindModel()
 

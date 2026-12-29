@@ -1,5 +1,7 @@
 # MorphCursor for macOS
 
+> 这是原生静态指针实验分支。用 `--hybrid` 启用，默认行为不变。[效果图、限制和复验步骤](docs/HYBRID-CURSOR.md)
+
 [![CI](https://github.com/Libra-Jiang/MorphCursor-macOS/actions/workflows/ci.yml/badge.svg)](https://github.com/Libra-Jiang/MorphCursor-macOS/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Libra-Jiang/MorphCursor-macOS)](https://github.com/Libra-Jiang/MorphCursor-macOS/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-416458.svg)](LICENSE)

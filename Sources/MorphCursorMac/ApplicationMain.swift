@@ -26,6 +26,12 @@ struct MorphCursorApplication {
         }
 
         let application = NSApplication.shared
+        if arguments.contains("--hybrid-check") {
+            application.setActivationPolicy(.prohibited)
+            let result = NativeCursorSession.checkNativeReadback()
+            instanceGuard.release()
+            exit(result)
+        }
         let delegate = AppDelegate(arguments: arguments)
         delegate.singleInstanceGuard = instanceGuard
         instanceGuard.onWakeRequest = { [weak delegate] in

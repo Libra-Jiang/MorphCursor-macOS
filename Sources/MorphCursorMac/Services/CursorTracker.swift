@@ -207,15 +207,19 @@ public final class CursorStateDetector {
         return value.takeUnretainedValue() as? NSCursor
     }
 
-    private static func fingerprint(of cursor: NSCursor) -> String? {
+    static func fingerprint(of cursor: NSCursor) -> String? {
         let image = cursor.image
         let bitmapRepresentations = image.representations.compactMap { $0 as? NSBitmapImageRep }
-        guard let representation = bitmapRepresentations.min(by: {
+        if let representation = bitmapRepresentations.min(by: {
             $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh
-        }) else {
-            return nil
+        }) {
+            return fingerprint(of: representation)
         }
+        guard let imageRef = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return fingerprint(of: NSBitmapImageRep(cgImage: imageRef))
+    }
 
+    static func fingerprint(of representation: NSBitmapImageRep) -> String? {
         let width = representation.pixelsWide
         let height = representation.pixelsHigh
         guard width > 0, height > 0, let imageRef = representation.cgImage else {

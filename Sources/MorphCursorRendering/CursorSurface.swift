@@ -283,6 +283,61 @@ public final class CursorSurface {
         )
     }
 
+    public var hasHybridEffects: Bool {
+        isVisible && (settings.showDiagnostics || finder.active || click.isAnimating
+            || max(click.left, click.right, click.middle) > 0.01
+            || (settings.velocityStretchStrength > 0 && hypot(velocity.x, velocity.y) > 1))
+    }
+
+    public func renderHybridEffects(in context: CGContext, canvasSize: CGSize) {
+        guard isVisible else { return }
+        context.withSavedState {
+            context.translateBy(x: 0, y: canvasSize.height)
+            context.scaleBy(x: 1, y: -1)
+            if settings.showDiagnostics {
+                drawDiagnostics(in: context, canvasSize: canvasSize)
+            }
+            let press = CGFloat(max(click.left, click.right, click.middle))
+            let color = click.right > click.left ? rightClick : (click.middle > click.left ? middlePress : accent)
+            let zoom = finder.active ? CGFloat(finder.scale) : 1
+            let size = CGFloat(settings.cursorSize)
+            let speed = hypot(velocity.x, velocity.y)
+            let stretch = min(1, CGFloat(speed / 1600 * settings.velocityStretchStrength))
+            if speed > 1 && stretch > 0.01 && !finder.active {
+                let direction = CGPoint(x: velocity.x / speed, y: velocity.y / speed)
+                context.setLineCap(.round)
+                for index in 1...6 {
+                    let fraction = CGFloat(index) / 6
+                    let distance = size * (9 + stretch * 40 * fraction)
+                    let radius = size * (1 - fraction * 0.7) * 3
+                    let center = CGPoint(
+                        x: position.x - direction.x * distance,
+                        y: position.y - direction.y * distance
+                    )
+                    context.setFillColor(accent.withAlpha(stretch * (1 - fraction * 0.8)).cgColor)
+                    context.fillEllipse(in: CGRect(
+                        x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius
+                    ))
+                }
+            }
+            if finder.active {
+                drawStars(in: context)
+            }
+            let opacity = min(1, max(press, (zoom - 1) * 0.75))
+            if opacity > 0.01 {
+                let radius = size * (14 * zoom + 6 * press)
+                let ring = CGRect(x: position.x - radius, y: position.y - radius,
+                                  width: radius * 2, height: radius * 2)
+                context.setLineWidth(4 * size)
+                context.setStrokeColor(outline.withAlpha(opacity * 0.65).cgColor)
+                context.strokeEllipse(in: ring)
+                context.setLineWidth(2 * size)
+                context.setStrokeColor(color.withAlpha(opacity).cgColor)
+                context.strokeEllipse(in: ring)
+            }
+        }
+    }
+
     public func render(
         in context: CGContext,
         canvasSize: CGSize,
