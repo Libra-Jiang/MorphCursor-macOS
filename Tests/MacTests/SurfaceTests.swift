@@ -48,6 +48,24 @@ private func surface(
     #expect(surface([window("loginwindow", 40, 101, bounds: screen), pin], locked: true) == .lockScreen)
 }
 
+@Test func distinguishesUnclassifiedSurfacesFromOrdinaryWindows() {
+    func ordinaryHit(_ windows: [CGWindowRecord]) -> Bool {
+        var hit = false
+        _ = ProtectedSurfaceDetector().detect(
+            quartzPoint: pointer, windows: windows,
+            session: SessionSecurityState(
+                isOnConsole: true, loginDone: true, isScreenLocked: false, isSecureInputEnabled: false
+            ),
+            displayBounds: screen, currentProcessID: 42, ordinaryWindow: { _ in hit = true }
+        )
+        return hit
+    }
+    #expect(!ordinaryHit([]))
+    #expect(!ordinaryHit([window("Dock", 10, 0, bounds: screen)]))
+    #expect(!ordinaryHit([dock, desktop]))
+    #expect(ordinaryHit([desktop, dock]))
+}
+
 @Test func snowShotWindowFamilies() {
     for layer in [0, 27, 153, 280, 872, 874, 1000, 1003] {
         #expect(surface([window("Snow Shot", 30, layer), desktop], owner: 30) == .snowShotUI)

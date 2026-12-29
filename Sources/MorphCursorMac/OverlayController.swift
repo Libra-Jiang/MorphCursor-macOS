@@ -204,6 +204,7 @@ final class OverlayController {
     private let pacer = FramePacer()
     private let cursorController: SystemCursorController
     private let nativeCursor: NativeCursorSession?
+    private let trial: HybridTrial?
     private let sharedCursorProvider: SharedCursorSnapshotProvider?
     private let protectedSurfaceDetector = ProtectedSurfaceDetector()
     private let fullscreenDetector = FullscreenDetector()
@@ -247,12 +248,13 @@ final class OverlayController {
     private var totalUpdateMilliseconds: Double = 0
     private let startTime = CACurrentMediaTime()
 
-    init(settings: CursorSettings, hybrid: Bool = false) {
+    init(settings: CursorSettings, hybrid: Bool = false, trial: HybridTrial? = nil) {
         self.settings = settings.normalize()
+        self.trial = trial
         nativeCursor = hybrid ? NativeCursorSession() : nil
         sharedCursorProvider = hybrid ? nil : SharedCursorSnapshotProvider()
         surface = CursorSurface(settings: self.settings)
-        tracker = CursorTracker()
+        tracker = CursorTracker(installsButtonMonitors: trial == nil)
         cursorController = SystemCursorController(recoveryGuard: recoveryGuard)
     }
 
@@ -268,6 +270,10 @@ final class OverlayController {
             } catch {
                 Diagnostics.log("Cursor recovery guard unavailable: \(error.localizedDescription)")
             }
+        }
+        if trial != nil {
+            scheduleTimer(active: true)
+            return
         }
         inputMonitor.onEvent = { [weak self] event in
             self?.handleInputEvent(event)
@@ -354,6 +360,7 @@ final class OverlayController {
         lastEnvironmentCheck = 0
         lastFullscreenCheck = 0
         protectedSurface = nil
+        trial?.ordinaryBounds = nil
         cursorSession.handle(event)
         lastSnapshot = nil
         tracker.stateDetector.resetCache()
@@ -546,6 +553,10 @@ final class OverlayController {
             cursorController.surfaceChanged()
             lastEnvironmentCheck = 0
         }
+        if let trial, let nativeCursor {
+            let point = protectedSurfaceDetector.quartzPoint(fromAppKit: snapshot.location)
+            trial.sample(now: now, surface: protectedSurface?.kind, point: point, native: nativeCursor)
+        }
 
         var environmentChanged = false
         if !environmentProbeInFlight,
@@ -557,7 +568,8 @@ final class OverlayController {
             let detector = protectedSurfaceDetector
             let location = snapshot.location
             environmentQueue.async { [weak self] in
-                let detected = detector.detect(at: location)
+                let observation = detector.observe(quartzPoint: detector.quartzPoint(fromAppKit: location))
+                let detected = observation.surface
                 DispatchQueue.main.async {
                     guard let self,
                           self.isStarted,
@@ -566,6 +578,7 @@ final class OverlayController {
                     }
                     self.environmentProbeInFlight = false
                     let point = detector.quartzPoint(fromAppKit: NSEvent.mouseLocation)
+                    self.trial?.ordinaryBounds = observation.ordinaryBounds
                     if let detected, !detected.bounds.contains(point) {
                         self.lastEnvironmentCheck = 0
                         return
@@ -696,7 +709,7 @@ final class OverlayController {
                 }
             }
         }
-        if finding.active && !finding.retracting
+        if trial == nil && finding.active && !finding.retracting
             && inputMonitor.keyboardMonitoringMode == .none {
             _ = inputMonitor.startKeyboardMonitoring(
                 requestPermission: false,

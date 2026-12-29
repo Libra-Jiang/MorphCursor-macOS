@@ -34,6 +34,27 @@ import Testing
 }
 
 @MainActor
+@Test func reclaimsOneRevealWithoutFightingRepeatedOverrides() throws {
+    _ = NSApplication.shared
+    let original = try #require(CursorStateDetector.fingerprint(of: NSCursor.arrow))
+    let source = CursorSnapshot(state: .arrow, cursorFingerprint: original)
+    var current = NSCursor.arrow
+    let session = NativeCursorSession(read: { current }, apply: { current = $0 })
+    let settings = CursorSettings()
+    #expect(session.install(snapshot: source, state: .arrow, settings: settings, now: 1))
+    current = .arrow
+    let revealed = session.sourceSnapshot(source)
+    #expect(session.install(snapshot: revealed, state: .arrow, settings: settings, now: 1.05))
+    current = .arrow
+    let forced = session.sourceSnapshot(source)
+    #expect(!session.install(snapshot: forced, state: .arrow, settings: settings, now: 1.10))
+    #expect(session.needsRetry(at: 1.31))
+    #expect(session.install(snapshot: forced, state: .arrow, settings: settings, now: 1.31))
+    session.restore()
+    #expect(current === NSCursor.arrow)
+}
+
+@MainActor
 @Test func rejectsUnchangedNativeCursorAndBacksOff() throws {
     _ = NSApplication.shared
     let original = try #require(CursorStateDetector.fingerprint(of: NSCursor.arrow))

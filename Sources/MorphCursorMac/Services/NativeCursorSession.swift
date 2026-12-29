@@ -6,6 +6,7 @@ final class NativeCursorSession {
     private struct Ownership {
         let original: NSCursor
         let originalState: CursorState
+        let themeState: CursorState
         let originalFingerprint: String
         let signatures: Set<String>
         let cursor: NSCursor
@@ -19,6 +20,7 @@ final class NativeCursorSession {
     private var ownership: Ownership?
     private var nextAttempt: TimeInterval = 0
     private var attempted = false
+    private var lastSuccess: TimeInterval = -.infinity
     private(set) var accepted = 0
     private(set) var rejected = 0
     private(set) var displaced = 0
@@ -71,6 +73,17 @@ final class NativeCursorSession {
         attempted && ownership == nil && now >= nextAttempt
     }
 
+    func readback() -> String {
+        guard CursorVisibilitySPI.isVisible() == true else { return "hidden" }
+        guard let cursor = read(), let signature = CursorStateDetector.fingerprint(of: cursor) else {
+            return "unreadable"
+        }
+        if let ownership, ownership.signatures.contains(signature) {
+            return "theme-" + ownership.themeState.rawValue
+        }
+        return "other"
+    }
+
     @discardableResult
     func install(
         snapshot: CursorSnapshot,
@@ -78,8 +91,9 @@ final class NativeCursorSession {
         settings: CursorSettings,
         now: TimeInterval
     ) -> Bool {
-        guard snapshot.state != .unknown,
+        guard state != .unknown,
               let sourceSignature = snapshot.cursorFingerprint,
+              snapshot.state != .unknown || (state == .move && CursorVisibilityPolicy.isKnownMoveCursor(sourceSignature)),
               let candidate = assets.cursor(settings: settings, state: state) else {
             restore()
             return false
@@ -116,10 +130,12 @@ final class NativeCursorSession {
             return false
         }
         ownership = Ownership(
-            original: original, originalState: snapshot.state,
+            original: original, originalState: snapshot.state, themeState: state,
             originalFingerprint: sourceSignature, signatures: signatures, cursor: candidate
         )
         accepted += 1
+        if now - lastSuccess >= 0.25 { nextAttempt = now }
+        lastSuccess = now
         return true
     }
 

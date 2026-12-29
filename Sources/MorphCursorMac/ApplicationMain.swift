@@ -15,10 +15,11 @@ struct MorphCursorApplication {
             exit(updateExit)
         }
 
+        let trial = arguments.contains("--hybrid-trial")
         let instanceGuard = SingleInstanceGuard()
         do {
-            guard try instanceGuard.acquire(wakeExisting: !arguments.contains("--hybrid-check")) else {
-                if arguments.contains("--hybrid-check") {
+            guard try instanceGuard.acquire(wakeExisting: !trial && !arguments.contains("--hybrid-check")) else {
+                if trial || arguments.contains("--hybrid-check") {
                     print("Hybrid check skipped: another instance is running")
                     exit(2)
                 }
@@ -30,6 +31,12 @@ struct MorphCursorApplication {
         }
 
         let application = NSApplication.shared
+        if trial {
+            application.setActivationPolicy(.accessory)
+            let result = HybridTrial.run()
+            instanceGuard.release()
+            exit(result)
+        }
         if arguments.contains("--hybrid-check") {
             application.setActivationPolicy(.prohibited)
             let result = NativeCursorSession.checkNativeReadback()

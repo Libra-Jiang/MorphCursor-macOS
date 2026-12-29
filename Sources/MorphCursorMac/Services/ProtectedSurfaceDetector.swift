@@ -201,17 +201,29 @@ public struct ProtectedSurfaceDetector: Sendable {
     }
 
     public func detect(quartzPoint: CGPoint) -> ProtectedSurfaceInfo? {
+        observe(quartzPoint: quartzPoint).surface
+    }
+
+    struct Observation: Sendable {
+        let surface: ProtectedSurfaceInfo?
+        let ordinaryBounds: CGRect?
+    }
+
+    func observe(quartzPoint: CGPoint) -> Observation {
         let displayBounds = CGWindowSnapshot.activeDisplays().first { display in
             display.bounds.contains(quartzPoint)
         }?.bounds ?? CGWindowSnapshot.mainDisplayBounds
-        return detect(
+        var ordinaryBounds: CGRect?
+        let surface = detect(
             quartzPoint: quartzPoint,
             windows: CGWindowSnapshot.onScreenWindows(),
             session: SessionStateDetector.current(),
             displayBounds: displayBounds,
             currentProcessID: getpid(),
+            ordinaryWindow: { ordinaryBounds = $0 },
             accessibilityHitTest: { accessibilityOwnerPID(at: quartzPoint) }
         )
+        return Observation(surface: surface, ordinaryBounds: ordinaryBounds)
     }
 
     func detect(
@@ -221,6 +233,7 @@ public struct ProtectedSurfaceDetector: Sendable {
         displayBounds: CGRect,
         currentProcessID: pid_t,
         pointerOwnerPID: pid_t? = nil,
+        ordinaryWindow: ((CGRect) -> Void)? = nil,
         accessibilityHitTest: (() -> pid_t?)? = nil
     ) -> ProtectedSurfaceInfo? {
         let displayArea = displayBounds.width * displayBounds.height
@@ -261,6 +274,16 @@ public struct ProtectedSurfaceDetector: Sendable {
                 session: session,
                 displayArea: displayArea
             ) else {
+                if window.layer == 0,
+                   window.ownerPID > 0,
+                   !window.ownerName.isEmpty,
+                   resolvedPointerOwnerPID == nil || resolvedPointerOwnerPID == window.ownerPID,
+                   !SystemSurfaceClassifier.isSystemApplication(
+                       bundleIdentifier: window.bundleIdentifier,
+                       ownerName: window.ownerName
+                   ) {
+                    ordinaryWindow?(window.bounds)
+                }
                 return nil
             }
             if kind == .snowShotUI, !didResolvePointerOwner {

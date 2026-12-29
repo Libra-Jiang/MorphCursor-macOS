@@ -18,6 +18,10 @@ public enum CursorVisibilityPolicy {
         "16x16:4dd827193a9a20ff827ce2414d841524d19a8c7217179ff0c9e6417516a84fde"
     ]
 
+    public static func isKnownMoveCursor(_ fingerprint: String) -> Bool {
+        snowShotMoveFingerprints.contains(fingerprint)
+    }
+
     public static func isSnowShotApplication(
         bundleIdentifier: String?,
         ownerName: String?
@@ -57,7 +61,7 @@ public enum CursorVisibilityPolicy {
         guard systemState == .unknown else {
             return systemState
         }
-        if let fingerprint, snowShotMoveFingerprints.contains(fingerprint) {
+        if let fingerprint, isKnownMoveCursor(fingerprint) {
             return .move
         }
         switch snowShotWindowFamily(layer: layer) {
@@ -82,7 +86,7 @@ public enum CursorVisibilityPolicy {
         if isSnowShotApplication(
             bundleIdentifier: bundleIdentifier,
             ownerName: ownerName
-        ), let fingerprint, snowShotMoveFingerprints.contains(fingerprint) {
+        ), let fingerprint, isKnownMoveCursor(fingerprint) {
             return .move
         }
         return .arrow
