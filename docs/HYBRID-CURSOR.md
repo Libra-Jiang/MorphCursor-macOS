@@ -27,6 +27,22 @@
 | `other`、`unreadable` | 其他图案或无法判定，不能按原生箭头计算 |
 | `unclassified`、`not-observed` | 窗口归属不明或没有该场景样本，不能算验证通过 |
 
+### 原生图像离线验收
+
+`NativeCaptureTests` 直接读取内存中构建的 `NSCursor.image`，检查默认采样是否对应实际图像表示，并与原始绘制结果逐像素比较。整个过程不设置系统指针，也不采集屏幕。通过以下命令可额外导出测试位图。
+
+```sh
+export MORPH_NATIVE_FIXTURES="$(mktemp -d)"
+./scripts/build-app.sh
+wc -l "$MORPH_NATIVE_FIXTURES/manifest.tsv"
+```
+
+清单的七列分别是文件名、像素宽高、逻辑宽高、热点横纵坐标。图像为首行在上、预乘 Alpha 的 sRGB RGBA。4 个预设 × 6 个形态（箭头、手型链接、移动、文本、水平缩放、准星）× 2 个倍率，共 48 份。
+
+2026-12-29 使用 [SnowShot 1.9.9 对应版本](https://github.com/mg-chao/snow-apps/tree/bbf66653ddb71392b4af8788e684ef336acd1d98) 的 `cursor_snapshot.rs`、`cursor_compositor.rs` 和 `macos_effects.rs` 中的 `draw_cursor` 在独立测试程序里复核。把这 48 份图像作为采样输入，模拟系统可见性和画面，在 1×、2× 两种输出倍率的中心、左上和右下分别合成。288 个用例中 192 个测试边缘裁切。隐藏时底图不变，显示时截图补丁与直接合成一致，录屏独立合成与截图的最大通道差为 0。默认箭头的 1× 图像指纹也和此前另一个进程读到的指纹一致。
+
+此处仅验证图像和合成算法。未启动原版 SnowShot 做桌面采集，也未验证系统实际交付哪一帧、ScreenCaptureKit 嵌入式录屏、动效层排除或真实导出。
+
 ### 独立读回检查
 
 在测试会话退出已有 MorphCursor 实例后使用。不要同时运行正式版和实验版。独立观察工具不链接 MorphCursor，只读当前原生指针的图像指纹和可见性，不读取屏幕、按键或文件。只在已解锁的桌面执行验证。
