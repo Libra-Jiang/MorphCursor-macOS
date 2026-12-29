@@ -359,7 +359,7 @@ final class OverlayController {
         lastEnvironmentCheck = 0
         lastFullscreenCheck = 0
         protectedSurface = nil
-        trial?.ordinaryBounds = nil
+        trial?.invalidate()
         cursorSession.handle(event)
         lastSnapshot = nil
         tracker.stateDetector.resetCache()
@@ -521,6 +521,7 @@ final class OverlayController {
         let now = CACurrentMediaTime()
         let session = protectedSurfaceDetector.currentSessionState()
         guard session.isInteractive, !session.isSecureInputEnabled else {
+            trial?.invalidate()
             hideOverlayAndRestoreNative()
             lastSnapshot = nil
             return
@@ -558,7 +559,7 @@ final class OverlayController {
         if let trial, let nativeCursor {
             let point = protectedSurfaceDetector.quartzPoint(fromAppKit: snapshot.location)
             trial.sample(
-                now: now, surface: protectedSurface?.kind, point: point,
+                now: now, point: point,
                 native: nativeCursor, detector: tracker.stateDetector
             )
         }
@@ -583,7 +584,13 @@ final class OverlayController {
                     }
                     self.environmentProbeInFlight = false
                     let point = detector.quartzPoint(fromAppKit: NSEvent.mouseLocation)
-                    self.trial?.ordinaryBounds = observation.ordinaryBounds
+                    let completedAt = CACurrentMediaTime()
+                    if completedAt - now > TrialAttribution.maximumGap {
+                        self.trial?.invalidate()
+                        self.lastEnvironmentCheck = 0
+                        return
+                    }
+                    self.trial?.confirm(observation, point: point, now: completedAt)
                     if let detected, !detected.bounds.contains(point) {
                         self.lastEnvironmentCheck = 0
                         return

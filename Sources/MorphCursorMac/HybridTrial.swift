@@ -1,25 +1,95 @@
 import AppKit
 import Foundation
 
+struct TrialAttribution {
+    static let maximumGap: TimeInterval = 0.4
+    private struct Window: Equatable {
+        let kind: ProtectedSurfaceKind?
+        let number: Int
+        let bounds: CGRect
+    }
+
+    private var window: Window?
+    private var observedAt: TimeInterval = -.infinity
+    private var pending: [String: Int] = [:]
+    private(set) var counts: [String: Int] = [:]
+
+    mutating func observe(
+        kind: ProtectedSurfaceKind?, windowNumber: Int, bounds: CGRect, now: TimeInterval
+    ) {
+        let next = Window(kind: kind, number: windowNumber, bounds: bounds)
+        let confirmed = window == next && isFresh(now)
+        flush(to: confirmed ? (kind?.rawValue ?? "ordinary") : "unclassified")
+        window = next
+        observedAt = now
+    }
+
+    mutating func sample(reading: String, point: CGPoint, now: TimeInterval) {
+        guard let window, isFresh(now), window.bounds.contains(point) else {
+            invalidate()
+            counts["unclassified " + reading, default: 0] += 1
+            return
+        }
+        pending[reading, default: 0] += 1
+    }
+
+    mutating func invalidate() {
+        flush(to: "unclassified")
+        window = nil
+    }
+
+    private func isFresh(_ now: TimeInterval) -> Bool {
+        now >= observedAt && now <= observedAt + Self.maximumGap
+    }
+
+    private mutating func flush(to label: String) {
+        for (reading, count) in pending {
+            counts[label + " " + reading, default: 0] += count
+        }
+        pending.removeAll(keepingCapacity: true)
+    }
+}
+
 @MainActor
 final class HybridTrial {
+    private static let targets: [ProtectedSurfaceKind] = [.dock, .missionControl, .snowShotUI]
     private var nextSample: TimeInterval = 0
-    private(set) var counts: [String: Int] = [:]
-    var ordinaryBounds: CGRect?
+    private var attribution = TrialAttribution()
+    private var observed = Set<ProtectedSurfaceKind>()
+
+    func invalidate() {
+        attribution.invalidate()
+    }
+
+    func confirm(_ observation: ProtectedSurfaceDetector.Observation, point: CGPoint, now: TimeInterval) {
+        if let surface = observation.surface, surface.bounds.contains(point) {
+            attribution.observe(
+                kind: surface.kind, windowNumber: surface.windowNumber, bounds: surface.bounds, now: now
+            )
+            let kind = surface.kind
+            if Self.targets.contains(kind), !observed.contains(kind),
+               attribution.counts.keys.contains(where: { $0.hasPrefix(kind.rawValue + " ") }) {
+                observed.insert(kind)
+                print("HYBRID_OBSERVED", kind.rawValue)
+                fflush(stdout)
+            }
+        } else if let ordinary = observation.ordinary, ordinary.bounds.contains(point) {
+            attribution.observe(kind: nil, windowNumber: ordinary.number, bounds: ordinary.bounds, now: now)
+        } else {
+            invalidate()
+        }
+    }
 
     func sample(
         now: TimeInterval,
-        surface: ProtectedSurfaceKind?,
         point: CGPoint,
         native: NativeCursorSession,
         detector: CursorStateDetector
     ) {
         guard now >= nextSample else { return }
         nextSample = now + 0.035
-        let fallback = ordinaryBounds?.contains(point) == true ? "ordinary" : "unclassified"
         let reading = native.readback(detector: detector, visible: CursorVisibilitySPI.isVisible())
-        let key = (surface?.rawValue ?? fallback) + " " + reading
-        counts[key, default: 0] += 1
+        attribution.sample(reading: reading, point: point, now: now)
     }
 
     static func run() -> Int32 {
@@ -42,13 +112,13 @@ final class HybridTrial {
         }
         monitor.stop()
         controller.stop()
-        for key in trial.counts.keys.sorted() {
-            print(key, trial.counts[key] ?? 0)
+        trial.invalidate()
+        let counts = trial.attribution.counts
+        for key in counts.keys.sorted() {
+            print(key, counts[key] ?? 0)
         }
-        for kind in [ProtectedSurfaceKind.dock, .missionControl, .snowShotUI] {
-            if !trial.counts.keys.contains(where: { $0.hasPrefix(kind.rawValue + " ") }) {
-                print(kind.rawValue, "not-observed")
-            }
+        for kind in targets where !trial.observed.contains(kind) {
+            print(kind.rawValue, "not-observed")
         }
         print("HYBRID_END")
         return 0

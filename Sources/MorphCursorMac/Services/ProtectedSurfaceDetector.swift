@@ -206,24 +206,24 @@ public struct ProtectedSurfaceDetector: Sendable {
 
     struct Observation: Sendable {
         let surface: ProtectedSurfaceInfo?
-        let ordinaryBounds: CGRect?
+        let ordinary: (number: Int, bounds: CGRect)?
     }
 
     func observe(quartzPoint: CGPoint) -> Observation {
         let displayBounds = CGWindowSnapshot.activeDisplays().first { display in
             display.bounds.contains(quartzPoint)
         }?.bounds ?? CGWindowSnapshot.mainDisplayBounds
-        var ordinaryBounds: CGRect?
+        var ordinary: (number: Int, bounds: CGRect)?
         let surface = detect(
             quartzPoint: quartzPoint,
             windows: CGWindowSnapshot.onScreenWindows(),
             session: SessionStateDetector.current(),
             displayBounds: displayBounds,
             currentProcessID: getpid(),
-            ordinaryWindow: { ordinaryBounds = $0 },
+            ordinaryWindow: { ordinary = ($0.windowNumber, $0.bounds) },
             accessibilityHitTest: { accessibilityOwnerPID(at: quartzPoint) }
         )
-        return Observation(surface: surface, ordinaryBounds: ordinaryBounds)
+        return Observation(surface: surface, ordinary: ordinary)
     }
 
     func detect(
@@ -233,7 +233,7 @@ public struct ProtectedSurfaceDetector: Sendable {
         displayBounds: CGRect,
         currentProcessID: pid_t,
         pointerOwnerPID: pid_t? = nil,
-        ordinaryWindow: ((CGRect) -> Void)? = nil,
+        ordinaryWindow: ((CGWindowRecord) -> Void)? = nil,
         accessibilityHitTest: (() -> pid_t?)? = nil
     ) -> ProtectedSurfaceInfo? {
         let displayArea = displayBounds.width * displayBounds.height
@@ -282,7 +282,7 @@ public struct ProtectedSurfaceDetector: Sendable {
                        bundleIdentifier: window.bundleIdentifier,
                        ownerName: window.ownerName
                    ) {
-                    ordinaryWindow?(window.bounds)
+                    ordinaryWindow?(window)
                 }
                 return nil
             }
