@@ -17,7 +17,11 @@ struct MorphCursorApplication {
 
         let instanceGuard = SingleInstanceGuard()
         do {
-            guard try instanceGuard.acquire() else {
+            guard try instanceGuard.acquire(wakeExisting: !arguments.contains("--hybrid-check")) else {
+                if arguments.contains("--hybrid-check") {
+                    print("Hybrid check skipped: another instance is running")
+                    exit(2)
+                }
                 exit(0)
             }
         } catch {

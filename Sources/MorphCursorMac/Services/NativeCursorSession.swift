@@ -153,6 +153,9 @@ final class NativeCursorSession {
         )
         defer { session.restore() }
         let start = ProcessInfo.processInfo.systemUptime
+        if let signatures = session.ownership?.signatures {
+            print("Theme fingerprints " + signatures.sorted().joined(separator: " "))
+        }
         var samples = 0
         var matches = 0
         var moved = false

@@ -52,7 +52,7 @@ public final class SingleInstanceGuard {
     }
 
     @discardableResult
-    public func acquire() throws -> Bool {
+    public func acquire(wakeExisting: Bool = true) throws -> Bool {
         if fileDescriptor >= 0 {
             return isPrimary
         }
@@ -84,7 +84,7 @@ public final class SingleInstanceGuard {
         let errorCode = errno
         close(descriptor)
         if errorCode == EWOULDBLOCK || errorCode == EAGAIN {
-            wakePrimaryInstance()
+            if wakeExisting { wakePrimaryInstance() }
             return false
         }
         throw SingleInstanceError.lockFailed(String(cString: strerror(errorCode)))

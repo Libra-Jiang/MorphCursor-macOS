@@ -1,6 +1,6 @@
 # 实验分支 · 原生静态指针与动态效果
 
-在 `feature/native-cursor-hybrid` 分支使用 `--hybrid` 启用。默认启动仍沿用 1.0.11 的渲染方式。实验路径不需要截图应用读取 MorphCursor 的文件。
+在 `feature/native-cursor-hybrid` 分支使用 `--hybrid` 启用。默认启动仍沿用 1.0.11 的渲染方式。实验路径不创建共享快照提供器，不写入或删除快照文件，也不需要截图应用读取 MorphCursor 的文件。
 
 ![四种状态的离线合成预览](assets/hybrid-comparison.png)
 
@@ -15,15 +15,19 @@
 
 ## 复验
 
-在测试会话退出已有 MorphCursor 实例后使用。不要同时运行正式版和实验版。
+在测试会话退出已有 MorphCursor 实例后使用。不要同时运行正式版和实验版。独立观察工具不链接 MorphCursor，只读当前原生指针的图像指纹和可见性，不读取屏幕、按键或文件。只在已解锁的桌面执行验证。
 
 ```sh
 mkdir -p dist/previews
 MORPH_HYBRID_PREVIEW="$PWD/dist/previews/hybrid.png" ./scripts/build-app.sh
+swiftc scripts/observe-native-cursor.swift -o dist/observe-native-cursor
+dist/observe-native-cursor &
+observer=$!
 dist/MorphCursor.app/Contents/MacOS/MorphCursor --hybrid-check
+wait "$observer"
 open dist/MorphCursor.app --args --hybrid
 ```
 
-`--hybrid-check` 是显式的短时原生检查，要求系统指针可见、会话可交互且没有按键拖动。它在约 250 毫秒内读取系统光标，不移动鼠标、不采集屏幕。成功条件包括主题图像读回、稳定匹配、恢复原始图像以及恢复后光标可见。使用菜单栏退出实验版，重新打开正式版即可回到常规路径。
+`--hybrid-check` 是显式的短时原生检查，要求系统指针可见、会话可交互且没有按键拖动。它在约 250 毫秒内读取系统光标，不移动鼠标、不采集屏幕。成功条件包括主题图像读回、稳定匹配、恢复原始图像以及恢复后光标可见。另需核对观察工具的 Consumer 行中至少一个可见指纹与 Theme fingerprints 完整匹配，才算跨进程采样通过。使用菜单栏退出实验版，重新打开正式版即可回到常规路径。
 
 2026-12-29，macOS 27.2.1，Apple Silicon。最初在设置后立即关闭背景控制，系统即时接受，但 120 毫秒后图像不匹配。修订版持有背景控制至交还指针，普通桌面静止时共匹配 21/21 次，检查后原生图像与可见性恢复。两次观察的环境不完全相同，不能据此证明差异仅由背景控制引起。移动中、Dock、调度中心、跨屏、SnowShot 成片和持续录屏仍需独立验证。

@@ -204,7 +204,7 @@ final class OverlayController {
     private let pacer = FramePacer()
     private let cursorController: SystemCursorController
     private let nativeCursor: NativeCursorSession?
-    private let sharedCursorProvider = SharedCursorSnapshotProvider()
+    private let sharedCursorProvider: SharedCursorSnapshotProvider?
     private let protectedSurfaceDetector = ProtectedSurfaceDetector()
     private let fullscreenDetector = FullscreenDetector()
     private let recoveryGuard = CursorRecoveryGuard()
@@ -250,6 +250,7 @@ final class OverlayController {
     init(settings: CursorSettings, hybrid: Bool = false) {
         self.settings = settings.normalize()
         nativeCursor = hybrid ? NativeCursorSession() : nil
+        sharedCursorProvider = hybrid ? nil : SharedCursorSnapshotProvider()
         surface = CursorSurface(settings: self.settings)
         tracker = CursorTracker()
         cursorController = SystemCursorController(recoveryGuard: recoveryGuard)
@@ -299,7 +300,7 @@ final class OverlayController {
         for _ in 0..<3 where cursorController.ownsHide {
             cursorController.restore()
         }
-        sharedCursorProvider.deactivate()
+        sharedCursorProvider?.deactivate()
         recoveryGuard.cancel()
         panel?.orderOut(nil)
         panel = nil
@@ -791,7 +792,7 @@ final class OverlayController {
                 finishNativeFrame(snapshot, now: now, frameStart: frameStart, inputChanged: inputChanged, canSleep: false)
                 return
             }
-            sharedCursorProvider.update(settings: settings, state: renderState)
+            sharedCursorProvider?.update(settings: settings, state: renderState)
         }
 
         lastSnapshot = snapshot
@@ -810,6 +811,7 @@ final class OverlayController {
     }
 
     private func syncFallbackSnapshot(state: CursorState?) {
+        guard let sharedCursorProvider else { return }
         if let state, protectedSurface?.kind.sharesThemeDuringNativeFallback == true {
             sharedCursorProvider.update(settings: settings, state: state, captureDuringNativeFallback: true)
         } else {
