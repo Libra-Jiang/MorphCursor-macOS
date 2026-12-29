@@ -10,6 +10,11 @@ final class NativeCursorSession {
         let originalFingerprint: String
         let signatures: Set<String>
         let cursor: NSCursor
+        let installedHotspot: CGPoint
+
+        func matches(signature: String, hotspot: CGPoint?) -> Bool {
+            signatures.contains(signature) && hotspot == installedHotspot
+        }
     }
 
     private let assets = NativeCursorAssets()
@@ -49,6 +54,10 @@ final class NativeCursorSession {
         backgroundEnabled = false
     }
 
+    func surfaceChanged() {
+        nextAttempt = 0
+    }
+
     func sourceSnapshot(_ observed: CursorSnapshot) -> CursorSnapshot {
         guard let ownership else { return observed }
         guard let signature = observed.cursorFingerprint else {
@@ -56,7 +65,7 @@ final class NativeCursorSession {
             missing.state = .unknown
             return missing
         }
-        guard ownership.signatures.contains(signature) else {
+        guard ownership.matches(signature: signature, hotspot: observed.cursorHotspot ?? read()?.hotSpot) else {
             self.ownership = nil
             endBackgroundControl()
             if observed.state != ownership.originalState { nextAttempt = 0 }
@@ -66,6 +75,7 @@ final class NativeCursorSession {
         var source = observed
         source.state = ownership.originalState
         source.cursorFingerprint = ownership.originalFingerprint
+        if source.cursorHotspot != nil { source.cursorHotspot = ownership.original.hotSpot }
         return source
     }
 
@@ -73,15 +83,17 @@ final class NativeCursorSession {
         attempted && ownership == nil && now >= nextAttempt
     }
 
-    func readback() -> String {
-        guard CursorVisibilitySPI.isVisible() == true else { return "hidden" }
-        guard let cursor = read(), let signature = CursorStateDetector.fingerprint(of: cursor) else {
+    func readback(detector: CursorStateDetector, visible: Bool?) -> String {
+        guard let visible else { return "unreadable" }
+        guard visible else { return "hidden" }
+        guard let cursor = read(), let sample = detector.observe(cursor) else {
             return "unreadable"
         }
-        if let ownership, ownership.signatures.contains(signature) {
+        guard sample.hasPixels else { return "transparent" }
+        if let ownership, ownership.matches(signature: sample.fingerprint, hotspot: cursor.hotSpot) {
             return "theme-" + ownership.themeState.rawValue
         }
-        return "other"
+        return sample.state == .unknown ? "other" : "system-" + sample.state.rawValue
     }
 
     @discardableResult
@@ -104,6 +116,7 @@ final class NativeCursorSession {
         nextAttempt = now + 0.25
         attempted = true
         guard let original = read(),
+              snapshot.cursorHotspot == nil || original.hotSpot == snapshot.cursorHotspot,
               CursorStateDetector.fingerprint(of: original) == sourceSignature else {
             return false
         }
@@ -131,7 +144,8 @@ final class NativeCursorSession {
         }
         ownership = Ownership(
             original: original, originalState: snapshot.state, themeState: state,
-            originalFingerprint: sourceSignature, signatures: signatures, cursor: candidate
+            originalFingerprint: sourceSignature, signatures: signatures, cursor: candidate,
+            installedHotspot: current.hotSpot
         )
         accepted += 1
         if now - lastSuccess >= 0.25 { nextAttempt = now }
@@ -146,7 +160,7 @@ final class NativeCursorSession {
         guard let ownership else { return }
         self.ownership = nil
         guard let current = read(), let signature = CursorStateDetector.fingerprint(of: current),
-              ownership.signatures.contains(signature) else { return }
+              ownership.matches(signature: signature, hotspot: current.hotSpot) else { return }
         apply(ownership.original)
     }
 
@@ -180,7 +194,7 @@ final class NativeCursorSession {
             if sample.location != source.location { moved = true }
             samples += 1
             if let signature = sample.cursorFingerprint, sample.isVisible,
-               session.ownership?.signatures.contains(signature) == true {
+               session.ownership?.matches(signature: signature, hotspot: sample.cursorHotspot) == true {
                 matches += 1
             }
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))

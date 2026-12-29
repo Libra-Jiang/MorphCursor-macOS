@@ -13,6 +13,7 @@ public struct CursorSnapshot: Equatable, Sendable {
     public var rightButtonDown: Bool
     public var middleButtonDown: Bool
     public var cursorFingerprint: String?
+    public var cursorHotspot: CGPoint?
 
     public init(
         location: CGPoint = .zero,
@@ -21,7 +22,8 @@ public struct CursorSnapshot: Equatable, Sendable {
         leftButtonDown: Bool = false,
         rightButtonDown: Bool = false,
         middleButtonDown: Bool = false,
-        cursorFingerprint: String? = nil
+        cursorFingerprint: String? = nil,
+        cursorHotspot: CGPoint? = nil
     ) {
         self.location = location
         self.state = state
@@ -30,6 +32,7 @@ public struct CursorSnapshot: Equatable, Sendable {
         self.rightButtonDown = rightButtonDown
         self.middleButtonDown = middleButtonDown
         self.cursorFingerprint = cursorFingerprint
+        self.cursorHotspot = cursorHotspot
     }
 }
 
@@ -91,6 +94,7 @@ enum CursorVisibilitySPI {
 struct CursorDetection: Equatable {
     let state: CursorState
     let fingerprint: String?
+    var hotspot: CGPoint?
 }
 
 public final class CursorStateDetector {
@@ -149,7 +153,8 @@ public final class CursorStateDetector {
         }
         return CursorDetection(
             state: fingerprints[fingerprint] ?? .unknown,
-            fingerprint: fingerprint
+            fingerprint: fingerprint,
+            hotspot: cursor.hotSpot
         )
     }
 
@@ -208,21 +213,36 @@ public final class CursorStateDetector {
     }
 
     static func fingerprint(of cursor: NSCursor) -> String? {
+        guard let representation = representation(of: cursor) else { return nil }
+        return fingerprint(of: representation)
+    }
+
+    private static func representation(of cursor: NSCursor) -> NSBitmapImageRep? {
         let image = cursor.image
         let bitmapRepresentations = image.representations.compactMap { $0 as? NSBitmapImageRep }
         if let representation = bitmapRepresentations.min(by: {
             $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh
         }) {
-            return fingerprint(of: representation)
+            return representation
         }
         guard let imageRef = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        return fingerprint(of: NSBitmapImageRep(cgImage: imageRef))
+        return NSBitmapImageRep(cgImage: imageRef)
     }
 
     static func fingerprint(of representation: NSBitmapImageRep) -> String? {
+        imageSample(of: representation)?.fingerprint
+    }
+
+    func observe(_ cursor: NSCursor) -> (fingerprint: String, state: CursorState, hasPixels: Bool)? {
+        guard let bitmap = Self.representation(of: cursor),
+              let sample = Self.imageSample(of: bitmap) else { return nil }
+        return (sample.fingerprint, fingerprints[sample.fingerprint] ?? .unknown, sample.hasPixels)
+    }
+
+    private static func imageSample(of representation: NSBitmapImageRep) -> (fingerprint: String, hasPixels: Bool)? {
         let width = representation.pixelsWide
         let height = representation.pixelsHigh
-        guard width > 0, height > 0, let imageRef = representation.cgImage else {
+        guard (1...1024).contains(width), (1...1024).contains(height), let imageRef = representation.cgImage else {
             return nil
         }
 
@@ -255,7 +275,8 @@ public final class CursorStateDetector {
         var hasher = SHA256()
         hasher.update(data: Data(pixels))
         let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        return "\(width)x\(height):\(digest)"
+        let hasPixels = stride(from: 3, to: pixels.count, by: 4).contains { pixels[$0] > 0 }
+        return ("\(width)x\(height):\(digest)", hasPixels)
     }
 }
 
@@ -343,7 +364,8 @@ public final class CursorTracker {
             leftButtonDown: buttons.left,
             rightButtonDown: buttons.right,
             middleButtonDown: buttons.middle,
-            cursorFingerprint: detection.fingerprint
+            cursorFingerprint: detection.fingerprint,
+            cursorHotspot: detection.hotspot
         )
     }
 

@@ -7,11 +7,18 @@ final class HybridTrial {
     private(set) var counts: [String: Int] = [:]
     var ordinaryBounds: CGRect?
 
-    func sample(now: TimeInterval, surface: ProtectedSurfaceKind?, point: CGPoint, native: NativeCursorSession) {
+    func sample(
+        now: TimeInterval,
+        surface: ProtectedSurfaceKind?,
+        point: CGPoint,
+        native: NativeCursorSession,
+        detector: CursorStateDetector
+    ) {
         guard now >= nextSample else { return }
         nextSample = now + 0.035
         let fallback = ordinaryBounds?.contains(point) == true ? "ordinary" : "unclassified"
-        let key = (surface?.rawValue ?? fallback) + " " + native.readback()
+        let reading = native.readback(detector: detector, visible: CursorVisibilitySPI.isVisible())
+        let key = (surface?.rawValue ?? fallback) + " " + reading
         counts[key, default: 0] += 1
     }
 

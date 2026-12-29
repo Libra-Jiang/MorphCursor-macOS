@@ -55,6 +55,31 @@ import Testing
 }
 
 @MainActor
+@Test func readbackSeparatesNativeThemeInvisibleAndTransparent() throws {
+    let detector = CursorStateDetector()
+    var current = NSCursor.arrow
+    let session = NativeCursorSession(read: { current }, apply: { current = $0 })
+    #expect(session.readback(detector: detector, visible: nil) == "unreadable")
+    #expect(session.readback(detector: detector, visible: false) == "hidden")
+    #expect(session.readback(detector: detector, visible: true) == "system-Arrow")
+    let source = CursorSnapshot(
+        state: .arrow, cursorFingerprint: CursorStateDetector.fingerprint(of: current),
+        cursorHotspot: current.hotSpot
+    )
+    #expect(session.install(snapshot: source, state: .arrow, settings: CursorSettings(), now: 4))
+    #expect(session.readback(detector: detector, visible: true) == "theme-Arrow")
+    session.restore()
+    let context = try #require(CGContext(
+        data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    context.clear(CGRect(x: 0, y: 0, width: 2, height: 2))
+    let empty = NSImage(cgImage: try #require(context.makeImage()), size: NSSize(width: 1, height: 1))
+    current = NSCursor(image: empty, hotSpot: .zero)
+    #expect(session.readback(detector: detector, visible: true) == "transparent")
+}
+
+@MainActor
 @Test func rejectsUnchangedNativeCursorAndBacksOff() throws {
     _ = NSApplication.shared
     let original = try #require(CursorStateDetector.fingerprint(of: NSCursor.arrow))

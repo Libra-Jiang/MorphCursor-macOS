@@ -353,7 +353,6 @@ final class OverlayController {
     }
 
     func handleSessionEvent(_ event: SessionEvent) {
-        nativeCursor?.restore()
         SessionStateDetector.invalidateCache()
         environmentProbeGeneration += 1
         environmentProbeInFlight = false
@@ -377,6 +376,7 @@ final class OverlayController {
             resetFollowOnResume = true
         }
         cursorController.surfaceChanged()
+        nativeCursor?.surfaceChanged()
         wakeJustTriggered = true
         wake()
     }
@@ -533,6 +533,7 @@ final class OverlayController {
                 || abs($0.location.y - snapshot.location.y) >= 0.01
                 || $0.state != snapshot.state
                 || $0.cursorFingerprint != snapshot.cursorFingerprint
+                || $0.cursorHotspot != snapshot.cursorHotspot
                 || $0.leftButtonDown != snapshot.leftButtonDown
                 || $0.rightButtonDown != snapshot.rightButtonDown
                 || $0.middleButtonDown != snapshot.middleButtonDown
@@ -551,11 +552,15 @@ final class OverlayController {
            !surface.bounds.contains(protectedSurfaceDetector.quartzPoint(fromAppKit: snapshot.location)) {
             protectedSurface = nil
             cursorController.surfaceChanged()
+            nativeCursor?.surfaceChanged()
             lastEnvironmentCheck = 0
         }
         if let trial, let nativeCursor {
             let point = protectedSurfaceDetector.quartzPoint(fromAppKit: snapshot.location)
-            trial.sample(now: now, surface: protectedSurface?.kind, point: point, native: nativeCursor)
+            trial.sample(
+                now: now, surface: protectedSurface?.kind, point: point,
+                native: nativeCursor, detector: tracker.stateDetector
+            )
         }
 
         var environmentChanged = false
@@ -586,6 +591,8 @@ final class OverlayController {
                     if detected != self.protectedSurface {
                         if detected?.windowNumber != self.protectedSurface?.windowNumber {
                             self.cursorController.surfaceChanged()
+                            self.nativeCursor?.surfaceChanged()
+                            self.tracker.stateDetector.resetCache()
                         }
                         self.protectedSurface = detected
                         self.wakeJustTriggered = true
