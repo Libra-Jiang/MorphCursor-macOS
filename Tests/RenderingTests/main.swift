@@ -783,6 +783,55 @@ func runResolvedStaticStateTest() throws {
     print("[PASS] Resolved static screenshot state keeps the rendered move cursor")
 }
 
+func runSharedCursorBitmapTests() throws {
+    let settings = PresetCatalog.create(.vibeMinimal)
+    var fingerprints = Set<UInt64>()
+    for state in CursorState.allCases {
+        guard let bitmap = SharedCursorBitmapRenderer.render(
+            settings: settings,
+            state: state
+        ) else {
+            throw RenderingTestFailure.failed(
+                "Shared cursor bitmap failed for \(state)"
+            )
+        }
+        try require(
+            bitmap.pixelWidth > 0 && bitmap.pixelHeight > 0,
+            "Shared cursor bitmap has invalid dimensions for \(state)"
+        )
+        try require(
+            bitmap.pixelWidth * bitmap.pixelHeight * 4 == bitmap.premultipliedRGBA.count,
+            "Shared cursor bitmap has invalid pixel payload for \(state)"
+        )
+        try require(
+            bitmap.hotspotX >= 0 && bitmap.hotspotX <= bitmap.pointWidth
+                && bitmap.hotspotY >= 0 && bitmap.hotspotY <= bitmap.pointHeight,
+            "Shared cursor bitmap hotspot is out of bounds for \(state)"
+        )
+        try require(
+            stride(
+                from: 0,
+                to: bitmap.premultipliedRGBA.count,
+                by: 4
+            ).contains {
+                bitmap.premultipliedRGBA[$0 + 3] > 0
+            },
+            "Shared cursor bitmap is transparent for \(state)"
+        )
+        var checksum: UInt64 = 14_695_981_039_346_656_037
+        for byte in bitmap.premultipliedRGBA {
+            checksum ^= UInt64(byte)
+            checksum &*= 1_099_511_628_211
+        }
+        fingerprints.insert(checksum)
+    }
+    try require(
+        fingerprints.count >= 12,
+        "Shared cursor bitmaps rendered too many identical states"
+    )
+    print("[PASS] Shared cursor bitmaps render every state with valid hotspots")
+}
+
 func runAllTests() throws {
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     let outputDirectory = root.appendingPathComponent("dist/previews", isDirectory: true)
@@ -799,6 +848,7 @@ func runAllTests() throws {
     try runAppearanceAndDiagnosticsTests(outputDirectory: outputDirectory)
     try runInertiaTests()
     try runResolvedStaticStateTest()
+    try runSharedCursorBitmapTests()
     print("[PASS] Rendering test suite completed")
 }
 

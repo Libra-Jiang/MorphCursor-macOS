@@ -1,4 +1,10 @@
-# MorphCursor macOS v1.0.8
+# MorphCursor macOS v1.0.9
+
+## v1.0.9
+
+- **修复 Dock 双指针** 当 macOS Dock 强制显示原生光标时，MorphCursor 检测到原生指针已被揭示，覆盖层会暂时退让，只保留一个原生指针，离开 Dock 后自动恢复 Morph 指针。
+- **SnowShot 显示指针兼容接口** 新增共享光标快照协议与当前主题指针的静态帧输出；SnowShot 可读取当前 Morph 指针形状、热点与像素，在原生 cursor 被隐藏时仍能按 `` ` `` 显示主题指针。
+- **回归** CoreTests 28/28、RenderingTests 全部通过；Dock 进入后覆盖层约 40ms 内退出、离开后恢复，共享快照格式与非法输入校验通过。
 
 ## v1.0.8
 
@@ -75,7 +81,7 @@ macOS 没有 Win32 `SetSystemCursor`、UIAccess 或安全桌面的公开等价�
 
 ## 安装
 
-1. 下载 `MorphCursor-1.0.8-macos-arm64.zip` 并解压。
+1. 下载 `MorphCursor-1.0.9-macos-arm64.zip` 并解压。
 2. 将 `MorphCursor.app` 移到 `/Applications`。
 3. 首次打开后，在菜单栏图标中选择“辅助功能与输入监控…”，按提示授权。
 4. 使用 `⌃⌥M` 随时暂停或继续动画；退出菜单项会恢复原生指针。

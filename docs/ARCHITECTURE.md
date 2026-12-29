@@ -62,6 +62,8 @@ NSCursor.currentSystem 指纹 + CGEventSource 按钮状态
 ## 系统界面与全屏
 
 - `ProtectedSurfaceDetector` 枚举屏幕上窗口，识别 Dock、SystemUIServer / 菜单栏、Control Center、Notification Center、Spotlight、应用切换器、Mission Control、截图与锁屏。截图界面不是遮挡表面：覆盖层继续显示，并以 `sharingType = .none` 避免进入截图。SnowShot / SnowShot Mini 的高层截图层使用共享策略识别；已知选区移动光标指纹解析为四向移动状态，其余未知截图光标回退主题箭头，并在全屏静态帧重置时沿用解析后的状态。
+- Dock 等系统界面可能强制揭示原生光标；当检测到原生光标已可见时，覆盖层暂时退出，只保留原生指针，并在原生隐藏稳定后恢复，避免覆盖层与原生光标叠加。
+- 覆盖层通过 `SharedCursorSnapshotProvider` 输出当前主题指针的静态 RGBA 快照与热点。SnowShot 可在原生光标被隐藏时读取该快照，供其截图指针显示功能使用。
 - 系统界面且启用「系统界面使用备用指针」时继续由覆盖层绘制主题指针；关闭「备用指针保留弹性和按键动效」则强制静态帧。
 - `FullscreenDetector` 检查前台非系统应用是否存在覆盖某块显示器 ≥99.5% 的窗口；启用全屏避让时进入静态主题指针。Finder 默认全屏阻塞，可由独立的 `finderInFullscreen` 开关覆盖静态避让；保护界面仍始终阻止 Finder。
 - `SessionStateDetector` 使用缓存的 `CGSessionCopyCurrentDictionary` 会话标志与实时 `IsSecureEventInputEnabled` 判断锁屏 / 安全输入。

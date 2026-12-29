@@ -11,6 +11,7 @@ let tests: [(String, () throws -> Void)] = [
     ("Theme codec compatibility", testThemeCodec),
     ("Cursor visibility policy", testVisibilityPolicy),
     ("SnowShot screenshot cursor resolution", testSnowShotScreenshotCursorResolution),
+    ("Shared cursor snapshot codec", testSharedCursorSnapshotCodec),
     ("Windows protected shell classification", testProtectedShellRouting),
     ("System cursor scale and snapshot", testSystemCursorAndSnapshot),
     ("Spring motion", testSpringMotion),

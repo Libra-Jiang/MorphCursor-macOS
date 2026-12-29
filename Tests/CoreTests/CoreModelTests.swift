@@ -604,6 +604,77 @@ func testSnowShotScreenshotCursorResolution() throws {
     )
 }
 
+func testSharedCursorSnapshotCodec() throws {
+    let pixels = Data([255, 0, 0, 255, 10, 20, 30, 128])
+    let snapshot = SharedCursorSnapshot(
+        processIdentifier: 1234,
+        generatedAtMilliseconds: 1_798_522_371_000,
+        pixelWidth: 2,
+        pixelHeight: 1,
+        pointWidth: 1,
+        pointHeight: 0.5,
+        hotspotX: 0.25,
+        hotspotY: 0.5,
+        rgba: pixels
+    )
+    guard let snapshot, let encoded = snapshot.encoded() else {
+        throw TestFailure(message: "valid shared cursor snapshot could not encode")
+    }
+    try checkEqual(encoded.count, SharedCursorSnapshot.headerByteCount + pixels.count, "snapshot size")
+    try checkEqual(Array(encoded.prefix(8)), Array("MORPHCUR".utf8), "snapshot magic")
+    try checkEqual(SharedCursorSnapshot.decode(encoded), snapshot, "snapshot round trip")
+
+    try check(
+        SharedCursorSnapshot(
+            processIdentifier: 0,
+            generatedAtMilliseconds: 1,
+            pixelWidth: 1,
+            pixelHeight: 1,
+            pointWidth: 1,
+            pointHeight: 1,
+            hotspotX: 0,
+            hotspotY: 0,
+            rgba: Data(repeating: 0, count: 4)
+        ) == nil,
+        "invalid pid rejected"
+    )
+    try check(
+        SharedCursorSnapshot(
+            processIdentifier: 10,
+            generatedAtMilliseconds: 1,
+            pixelWidth: 2,
+            pixelHeight: 2,
+            pointWidth: .nan,
+            pointHeight: 2,
+            hotspotX: 0,
+            hotspotY: 0,
+            rgba: Data(repeating: 0, count: 16)
+        ) == nil,
+        "non-finite point size rejected"
+    )
+    try check(
+        SharedCursorSnapshot(
+            processIdentifier: 10,
+            generatedAtMilliseconds: 1,
+            pixelWidth: 2,
+            pixelHeight: 2,
+            pointWidth: 2,
+            pointHeight: 2,
+            hotspotX: 3,
+            hotspotY: 0,
+            rgba: Data(repeating: 0, count: 16)
+        ) == nil,
+        "out-of-bounds hotspot rejected"
+    )
+
+    var wrongMagic = encoded
+    wrongMagic[0] = 0
+    try check(SharedCursorSnapshot.decode(wrongMagic) == nil, "wrong magic rejected")
+    var truncated = encoded
+    truncated.removeLast()
+    try check(SharedCursorSnapshot.decode(truncated) == nil, "truncated pixels rejected")
+}
+
 func testProtectedShellRouting() throws {
     for host in ["GameBar", "gamebar", "XboxGameBar"] {
         try check(
