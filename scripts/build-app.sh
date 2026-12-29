@@ -9,6 +9,12 @@ CONTENTS="$APP/Contents"
 cd "$ROOT"
 swift run -c release CoreTests
 swift run -c release RenderingTests
+TEST_PLUGINS="$(dirname "$(xcrun --find swiftc)")/../lib/swift/host/plugins/testing"
+if [[ -f "$TEST_PLUGINS/libTestingMacros.dylib" ]]; then
+  swift test --disable-xctest --filter MacTests -Xswiftc -plugin-path -Xswiftc "$TEST_PLUGINS"
+else
+  swift test --filter MacTests
+fi
 swift build -c release --product MorphCursor
 swift build -c release --product MorphCursorUpdater
 

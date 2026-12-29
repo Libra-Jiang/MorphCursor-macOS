@@ -37,6 +37,10 @@ let package = Package(
             name: "RenderingTests",
             dependencies: ["MorphCursorCore", "MorphCursorRendering"],
             path: "Tests/RenderingTests"
+        ),
+        .testTarget(
+            name: "MacTests",
+            dependencies: ["MorphCursorMac"]
         )
     ]
 )

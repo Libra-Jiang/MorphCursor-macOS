@@ -59,12 +59,12 @@ private final class CursorOverlayView: NSView {
         CATransaction.commit()
     }
 
-    func renderFrame(center: CGPoint, anchor: CGFloat, backingScale: CGFloat) {
+    func renderFrame(center: CGPoint, anchor: CGFloat, backingScale: CGFloat) -> Bool {
         let side = max(anchor * 2, 1)
         let scale = max(backingScale, 1)
         ensureResources(side: side, scale: scale)
         guard let image = drawFrame(side: side) else {
-            return
+            return false
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -73,6 +73,7 @@ private final class CursorOverlayView: NSView {
         cursorLayer.contents = image
         cursorLayer.position = center
         CATransaction.commit()
+        return true
     }
 
     func clearFrame() {
@@ -211,9 +212,7 @@ final class OverlayController {
     private var lastSnapshot: CursorSnapshot?
     private var environmentProbeInFlight = false
     private var environmentProbeGeneration = 0
-    private var nextCursorReassertTime: CFTimeInterval = 0
-    private var nativeYieldUntil: CFTimeInterval = 0
-    private var nativeProbeUntil: CFTimeInterval = 0
+    private var cursorSession = CursorSession()
     private var previousLeft = false
     private var previousRight = false
     private var previousMiddle = false
@@ -243,7 +242,7 @@ final class OverlayController {
         self.settings = settings.normalize()
         surface = CursorSurface(settings: self.settings)
         tracker = CursorTracker()
-        cursorController = SystemCursorController()
+        cursorController = SystemCursorController(recoveryGuard: recoveryGuard)
     }
 
     func start() {
@@ -281,11 +280,10 @@ final class OverlayController {
         timer?.cancel()
         timer = nil
         inputMonitor.stop()
-        cursorController.restore()
+        for _ in 0..<3 where cursorController.ownsHide {
+            cursorController.restore()
+        }
         sharedCursorProvider.deactivate()
-        nextCursorReassertTime = 0
-        nativeYieldUntil = 0
-        nativeProbeUntil = 0
         recoveryGuard.cancel()
         panel?.orderOut(nil)
         panel = nil
@@ -317,16 +315,7 @@ final class OverlayController {
         }
         isPaused = paused
         if paused {
-            pendingFinderInterrupt = false
-            finder.reset()
-            surface.cancelFinder()
-            surface.setVisible(false)
-            panel?.orderOut(nil)
-            cursorController.restore()
-            sharedCursorProvider.deactivate()
-            nextCursorReassertTime = 0
-            nativeYieldUntil = 0
-            nativeProbeUntil = 0
+            hideOverlayAndRestoreNative()
             isIdle = true
             settledSince = 0
             scheduleTimer(active: false)
@@ -343,33 +332,26 @@ final class OverlayController {
         environmentProbeGeneration += 1
         environmentProbeInFlight = false
         lastEnvironmentCheck = 0
+        lastFullscreenCheck = 0
+        protectedSurface = nil
+        cursorSession.handle(event)
+        lastSnapshot = nil
+        tracker.stateDetector.resetCache()
+        guard !cursorSession.isSuspended else {
+            hideOverlayAndRestoreNative()
+            return
+        }
         switch event {
-        case .systemWillSleep, .screensDidSleep, .sessionResignedActive, .screenLocked, .systemWillPowerOff:
-            finder.reset()
-            pendingFinderInterrupt = false
-            surface.cancelFinder()
-            surface.setVisible(false)
-            panel?.orderOut(nil)
-            cursorController.handleSystemWillSleep()
-            sharedCursorProvider.deactivate()
-            nextCursorReassertTime = 0
-            nativeYieldUntil = 0
-            nativeProbeUntil = 0
-            lastSnapshot = nil
-            resetFollowOnResume = true
-        case .systemDidWake, .screensDidWake, .sessionBecameActive, .screenUnlocked,
-             .screenParametersChanged, .activeSpaceChanged:
+        case .applicationActivated, .applicationDeactivated:
+            break
+        default:
             currentScreenFrame = nil
             currentBackingScale = 0
-            cursorController.handleScreenConfigurationChange()
             resetFollowOnResume = true
-            lastSnapshot = nil
-            wake()
-        case .applicationActivated, .applicationDeactivated:
-            lastEnvironmentCheck = 0
-            lastFullscreenCheck = 0
-            wake()
         }
+        cursorController.surfaceChanged()
+        wakeJustTriggered = true
+        wake()
     }
 
     func wake() {
@@ -504,22 +486,15 @@ final class OverlayController {
     }
 
     private func tick() {
-        guard isStarted, !isPaused else {
+        guard isStarted, !isPaused, !cursorSession.isSuspended else {
+            if cursorController.ownsHide { cursorController.restore() }
             return
         }
         let now = CACurrentMediaTime()
         let session = protectedSurfaceDetector.currentSessionState()
         guard session.isInteractive, !session.isSecureInputEnabled else {
-            if let panel, panel.isVisible {
-                panel.orderOut(nil)
-            }
-            cursorController.restore()
-            nextCursorReassertTime = 0
-            surface.setVisible(false)
-            finder.reset()
-            pendingFinderInterrupt = false
+            hideOverlayAndRestoreNative()
             lastSnapshot = nil
-            resetFollowOnResume = true
             return
         }
 
@@ -528,14 +503,32 @@ final class OverlayController {
             abs($0.location.x - snapshot.location.x) >= 0.01
                 || abs($0.location.y - snapshot.location.y) >= 0.01
                 || $0.state != snapshot.state
+                || $0.cursorFingerprint != snapshot.cursorFingerprint
                 || $0.leftButtonDown != snapshot.leftButtonDown
                 || $0.rightButtonDown != snapshot.rightButtonDown
                 || $0.middleButtonDown != snapshot.middleButtonDown
         } ?? true
 
+        let cursorBecameUnknown = snapshot.state == .unknown
+            && lastSnapshot?.state != .unknown
+        let nativeRevealedAtRest = isIdle && cursorController.ownsHide
+            && (CursorVisibilitySPI.isVisible() != false
+                || panel?.isVisible != true
+                || panel?.isOnActiveSpace != true)
+        if nativeRevealedAtRest {
+            wake()
+        }
+        if let surface = protectedSurface,
+           !surface.bounds.contains(protectedSurfaceDetector.quartzPoint(fromAppKit: snapshot.location)) {
+            protectedSurface = nil
+            cursorController.surfaceChanged()
+            lastEnvironmentCheck = 0
+        }
+
         var environmentChanged = false
         if !environmentProbeInFlight,
-           lastEnvironmentCheck == 0 || now - lastEnvironmentCheck >= 0.15 {
+           cursorBecameUnknown || nativeRevealedAtRest
+               || lastEnvironmentCheck == 0 || now - lastEnvironmentCheck >= 0.15 {
             environmentProbeInFlight = true
             lastEnvironmentCheck = now
             let generation = environmentProbeGeneration
@@ -550,7 +543,15 @@ final class OverlayController {
                         return
                     }
                     self.environmentProbeInFlight = false
+                    let point = detector.quartzPoint(fromAppKit: NSEvent.mouseLocation)
+                    if let detected, !detected.bounds.contains(point) {
+                        self.lastEnvironmentCheck = 0
+                        return
+                    }
                     if detected != self.protectedSurface {
+                        if detected?.windowNumber != self.protectedSurface?.windowNumber {
+                            self.cursorController.surfaceChanged()
+                        }
                         self.protectedSurface = detected
                         self.wakeJustTriggered = true
                         self.pacer.reset()
@@ -606,43 +607,21 @@ final class OverlayController {
             : smoothedFrameMilliseconds * 0.9 + frameMilliseconds * 0.1
         let frameStart = CACurrentMediaTime()
 
-        let screenshotSurfaceActive = protectedSurface?.kind == .screenshotUI
-        let renderState = screenshotSurfaceActive
-            ? CursorVisibilityPolicy.resolveScreenshotCursorState(
-                systemState: snapshot.state,
-                fingerprint: snapshot.cursorFingerprint,
-                bundleIdentifier: protectedSurface?.bundleIdentifier,
-                ownerName: protectedSurface?.ownerName
-            )
-            : snapshot.state
-        let stateKnown = renderState != .unknown
-        let isProtected = protectedSurface != nil && !screenshotSurfaceActive
-        let shellFallback = !isProtected || settings.shellCursorFallback
-        let drawOverlay = stateKnown && shellFallback
-        let sharedCursorActive = drawOverlay && settings.hideNativeCursor
-        if sharedCursorActive {
-            sharedCursorProvider.update(
-                settings: settings,
-                state: renderState,
-                active: true
-            )
-            if handleNativeCursorYield(
-                now: now,
-                snapshot: snapshot,
-                frameStart: frameStart,
-                inputChanged: inputChanged
-            ) {
-                return
-            }
-        }
-        guard drawOverlay else {
+        let isProtected = protectedSurface?.kind.usesShellPreference == true
+        guard let renderState = MacCursorRouting.themeState(
+            state: snapshot.state,
+            fingerprint: snapshot.cursorFingerprint,
+            surface: protectedSurface,
+            settings: settings
+        ) else {
             hideOverlayAndRestoreNative()
-            lastSnapshot = snapshot
-            previousLeft = snapshot.leftButtonDown
-            previousRight = snapshot.rightButtonDown
-            previousMiddle = snapshot.middleButtonDown
-            recordFrame(start: frameStart)
-            updateIdle(now: now, inputChanged: inputChanged, canSleep: true)
+            finishNativeFrame(snapshot, now: now, frameStart: frameStart, inputChanged: inputChanged)
+            return
+        }
+
+        if cursorController.isWaiting(at: now) {
+            syncFallbackSnapshot(state: renderState)
+            finishNativeFrame(snapshot, now: now, frameStart: frameStart, inputChanged: inputChanged, canSleep: false)
             return
         }
 
@@ -750,28 +729,26 @@ final class OverlayController {
                 : 1000 / smoothedFrameMilliseconds,
             updateMilliseconds: lastUpdateMilliseconds
         )
-        if let overlayPosition {
-            overlayView?.renderFrame(
-                center: overlayPosition.center,
-                anchor: anchor,
-                backingScale: overlayPosition.scale
-            )
+        guard let overlayPosition, let panel, let overlayView,
+              overlayView.renderFrame(
+                  center: overlayPosition.center,
+                  anchor: anchor,
+                  backingScale: overlayPosition.scale
+              ) else {
+            hideOverlayAndRestoreNative()
+            finishNativeFrame(snapshot, now: now, frameStart: frameStart, inputChanged: inputChanged, canSleep: false)
+            return
         }
-        if panel?.isVisible != true {
-            panel?.orderFrontRegardless()
+        if !panel.isVisible || !panel.isOnActiveSpace {
+            panel.orderFrontRegardless()
         }
-        if settings.hideNativeCursor {
-            if !cursorController.wantsToHideCursor || now >= nextCursorReassertTime {
-                cursorController.setHidden(true)
-                nextCursorReassertTime = now + 0.5
-            }
-        } else {
-            if cursorController.wantsToHideCursor {
-                cursorController.setHidden(false)
-            }
-            sharedCursorProvider.deactivate()
-            nextCursorReassertTime = 0
+        let ready = panel.isVisible && panel.isOnActiveSpace
+        guard cursorController.present(now: now, frameReady: ready) else {
+            dismissOverlay(sharing: ready ? renderState : nil)
+            finishNativeFrame(snapshot, now: now, frameStart: frameStart, inputChanged: inputChanged, canSleep: false)
+            return
         }
+        sharedCursorProvider.update(settings: settings, state: renderState)
 
         lastSnapshot = snapshot
         recordFrame(start: frameStart)
@@ -783,104 +760,48 @@ final class OverlayController {
     }
 
     private func hideOverlayAndRestoreNative() {
+        cursorController.restore()
+        dismissOverlay()
+    }
+
+    private func syncFallbackSnapshot(state: CursorState?) {
+        if let state, protectedSurface?.kind.sharesThemeDuringNativeFallback == true {
+            sharedCursorProvider.update(settings: settings, state: state, captureDuringNativeFallback: true)
+        } else {
+            sharedCursorProvider.deactivate()
+        }
+    }
+
+    private func dismissOverlay(sharing state: CursorState? = nil) {
         if let panel, panel.isVisible {
             panel.orderOut(nil)
+            overlayView?.clearFrame()
         }
-        overlayView?.clearFrame()
-        cursorController.setHidden(false)
-        sharedCursorProvider.deactivate()
-        nextCursorReassertTime = 0
-        nativeYieldUntil = 0
-        nativeProbeUntil = 0
+        syncFallbackSnapshot(state: state)
         surface.setVisible(false)
+        surface.cancelFinder()
         finder.reset()
         motion.reset(.zero)
         pendingFinderInterrupt = false
         resetFollowOnResume = true
+        if inputMonitor.keyboardMonitoringMode == .polling {
+            inputMonitor.stopKeyboardMonitoring()
+        }
     }
 
-    private func handleNativeCursorYield(
+    private func finishNativeFrame(
+        _ snapshot: CursorSnapshot,
         now: CFTimeInterval,
-        snapshot: CursorSnapshot,
         frameStart: CFTimeInterval,
-        inputChanged: Bool
-    ) -> Bool {
-        let hidden = cursorController.isCursorHidden
-        if nativeProbeUntil > 0 {
-            if !hidden {
-                nativeProbeUntil = 0
-                nativeYieldUntil = now + 0.35
-                return yieldOverlayToNative(
-                    now: now,
-                    snapshot: snapshot,
-                    frameStart: frameStart,
-                    inputChanged: inputChanged
-                )
-            } else if now < nativeProbeUntil {
-                return yieldOverlayToNative(
-                    now: now,
-                    snapshot: snapshot,
-                    frameStart: frameStart,
-                    inputChanged: inputChanged
-                )
-            } else {
-                nativeProbeUntil = 0
-            }
-        } else if nativeYieldUntil > 0 {
-            if hidden {
-                nativeYieldUntil = 0
-            } else if now < nativeYieldUntil {
-                return yieldOverlayToNative(
-                    now: now,
-                    snapshot: snapshot,
-                    frameStart: frameStart,
-                    inputChanged: inputChanged
-                )
-            } else {
-                _ = cursorController.reassertHidden(force: true)
-                nativeYieldUntil = 0
-                nativeProbeUntil = now + 0.06
-                return yieldOverlayToNative(
-                    now: now,
-                    snapshot: snapshot,
-                    frameStart: frameStart,
-                    inputChanged: inputChanged
-                )
-            }
-        } else if !hidden && cursorController.wantsToHideCursor {
-            nativeYieldUntil = now + 0.35
-            return yieldOverlayToNative(
-                now: now,
-                snapshot: snapshot,
-                frameStart: frameStart,
-                inputChanged: inputChanged
-            )
-        }
-        return false
-    }
-
-    private func yieldOverlayToNative(
-        now: CFTimeInterval,
-        snapshot: CursorSnapshot,
-        frameStart: CFTimeInterval,
-        inputChanged: Bool
-    ) -> Bool {
-        if let panel, panel.isVisible {
-            panel.orderOut(nil)
-        }
-        overlayView?.clearFrame()
-        surface.setVisible(false)
-        finder.reset()
-        motion.reset(.zero)
-        pendingFinderInterrupt = false
-        resetFollowOnResume = true
+        inputChanged: Bool,
+        canSleep: Bool = true
+    ) {
         lastSnapshot = snapshot
         previousLeft = snapshot.leftButtonDown
         previousRight = snapshot.rightButtonDown
         previousMiddle = snapshot.middleButtonDown
         recordFrame(start: frameStart)
-        updateIdle(now: now, inputChanged: inputChanged, canSleep: false)
-        return true
+        updateIdle(now: now, inputChanged: inputChanged, canSleep: canSleep && !cursorController.ownsHide)
     }
 
     private func finderAnchor(for frame: FinderFrame) -> CGFloat {
@@ -970,8 +891,6 @@ final class OverlayController {
         }
         if now - settledSince >= 0.125 {
             isIdle = true
-            cursorController.reassertHidden(force: false)
-            nextCursorReassertTime = now + 0.5
             scheduleTimer(active: false)
         }
     }

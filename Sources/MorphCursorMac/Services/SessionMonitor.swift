@@ -17,6 +17,30 @@ public enum SessionEvent: Equatable, Sendable {
     case systemWillPowerOff
 }
 
+struct CursorSession {
+    private enum Suspension { case sleep, displays, session, lock, powerOff }
+    private var suspended = Set<Suspension>()
+
+    var isSuspended: Bool { !suspended.isEmpty }
+
+    mutating func handle(_ event: SessionEvent) {
+        switch event {
+        case .systemWillSleep: suspended.insert(.sleep)
+        case .systemDidWake: suspended.remove(.sleep)
+        case .screensDidSleep: suspended.insert(.displays)
+        case .screensDidWake: suspended.remove(.displays)
+        case .sessionResignedActive: suspended.insert(.session)
+        case .sessionBecameActive: suspended.remove(.session)
+        case .screenLocked: suspended.insert(.lock)
+        case .screenUnlocked: suspended.remove(.lock)
+        case .systemWillPowerOff: suspended.insert(.powerOff)
+        case .screenParametersChanged, .activeSpaceChanged,
+             .applicationActivated, .applicationDeactivated:
+            break
+        }
+    }
+}
+
 public final class SessionMonitor {
     public var onEvent: ((SessionEvent) -> Void)?
     public private(set) var isMonitoring = false

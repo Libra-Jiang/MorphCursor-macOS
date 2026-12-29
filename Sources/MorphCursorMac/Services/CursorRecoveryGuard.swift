@@ -19,6 +19,7 @@ public final class CursorRecoveryGuard {
 
     private var process: Process?
     private var cancelFileURL: URL?
+    private var armed = false
     private var temporaryDirectoryURL: URL?
     private let executableURL: URL?
     private let pollIntervalMilliseconds: Int
@@ -103,6 +104,28 @@ public final class CursorRecoveryGuard {
         temporaryDirectoryURL = directory
     }
 
+    func prepareToHide() -> Bool {
+        guard let directory = temporaryDirectoryURL, isRunning else { return false }
+        if !armed {
+            armed = FileManager.default.createFile(
+                atPath: directory.appendingPathComponent("hide").path,
+                contents: nil
+            )
+        }
+        return armed
+    }
+
+    func didRestore() {
+        guard armed, let directory = temporaryDirectoryURL else { return }
+        let marker = directory.appendingPathComponent("hide")
+        do {
+            try FileManager.default.removeItem(at: marker)
+            armed = false
+        } catch {
+            armed = FileManager.default.fileExists(atPath: marker.path)
+        }
+    }
+
     public func cancel() {
         guard let process else {
             cleanupTemporaryFiles()
@@ -153,7 +176,13 @@ public final class CursorRecoveryGuard {
                 return 0
             }
             if getppid() != parentPID || parentIsGone(parentPID) {
-                restoreCursorAfterAbnormalExit()
+                if let cancelPath {
+                    let marker = URL(fileURLWithPath: cancelPath)
+                        .deletingLastPathComponent().appendingPathComponent("hide")
+                    if fileManager.fileExists(atPath: marker.path) {
+                        restoreCursorAfterAbnormalExit()
+                    }
+                }
                 return 0
             }
             usleep(pollMicroseconds)
@@ -162,6 +191,7 @@ public final class CursorRecoveryGuard {
 
     private func cleanupTemporaryFiles() {
         cancelFileURL = nil
+        armed = false
         if let temporaryDirectoryURL {
             try? FileManager.default.removeItem(at: temporaryDirectoryURL)
             self.temporaryDirectoryURL = nil
@@ -176,40 +206,10 @@ public final class CursorRecoveryGuard {
     }
 
     private static func restoreCursorAfterAbnormalExit() {
+        guard CursorVisibilitySPI.isVisible() == false else { return }
         _ = CursorVisibilitySPI.setBackgroundCursorChangesEnabled(true)
-        let probe = CursorVisibilitySPI.isVisible()
-        if probe == true {
-            _ = CursorVisibilitySPI.setBackgroundCursorChangesEnabled(false)
-            return
-        }
-
-        let attempts = probe == nil ? 8 : 32
-        let displays = activeDisplayIDs()
-        for _ in 0..<attempts {
-            for display in displays {
-                _ = CGDisplayShowCursor(display)
-            }
-            if CursorVisibilitySPI.isVisible() == true {
-                break
-            }
-            usleep(20_000)
-        }
+        _ = CGDisplayShowCursor(CGMainDisplayID())
         _ = CursorVisibilitySPI.setBackgroundCursorChangesEnabled(false)
-    }
-
-    private static func activeDisplayIDs() -> [CGDirectDisplayID] {
-        var count: UInt32 = 0
-        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else {
-            return [CGMainDisplayID()]
-        }
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        let status = displays.withUnsafeMutableBufferPointer { buffer in
-            CGGetActiveDisplayList(count, buffer.baseAddress, &count)
-        }
-        guard status == .success else {
-            return [CGMainDisplayID()]
-        }
-        return Array(displays.prefix(Int(count)))
     }
 
     private static func stringArgument(_ name: String, in arguments: [String]) -> String? {

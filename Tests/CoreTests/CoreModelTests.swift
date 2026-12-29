@@ -434,12 +434,20 @@ func testVisibilityPolicy() throws {
     )
     for state in CursorState.allCases where state != .unknown {
         try check(
-            !CursorVisibilityPolicy.shouldRenderOverlay(
+            CursorVisibilityPolicy.shouldRenderOverlay(
                 state: state,
                 shellFallbackEnabled: true,
                 pointerOverProtectedShell: true
             ),
-            "\(state) yields to shell"
+            "\(state) uses the macOS shell overlay"
+        )
+        try check(
+            !CursorVisibilityPolicy.shouldRenderOverlay(
+                state: state,
+                shellFallbackEnabled: false,
+                pointerOverProtectedShell: true
+            ),
+            "\(state) respects native shell preference"
         )
     }
     try check(
@@ -602,6 +610,86 @@ func testSnowShotScreenshotCursorResolution() throws {
         .arrow,
         "other screenshot tool falls back to arrow"
     )
+
+    let familyCases: [(Int, CursorVisibilityPolicy.SnowShotWindowFamily)] = [
+        (0, .normal),
+        (24, .normal),
+        (25, .desktopToolbar),
+        (152, .desktopToolbar),
+        (153, .pinned),
+        (280, .pinned),
+        (281, .normal),
+        (871, .normal),
+        (872, .captureOverlay),
+        (999, .captureOverlay),
+        (1_000, .screenshot),
+        (1_127, .screenshot)
+    ]
+    try check(
+        !CursorVisibilityPolicy.isSnowShotApplication(
+            bundleIdentifier: "org.example.notes",
+            ownerName: "Snow Shot"
+        ),
+        "app name cannot override an unrelated bundle"
+    )
+    try check(
+        !CursorVisibilityPolicy.isSnowShotApplication(bundleIdentifier: nil, ownerName: "SnowShot Archive"),
+        "partial owner name cannot trigger a capture fallback"
+    )
+    for (layer, expected) in familyCases {
+        for state in CursorState.allCases where state != .unknown {
+            try checkEqual(
+                CursorVisibilityPolicy.resolveSnowShotCursorState(
+                    systemState: state,
+                    fingerprint: moveFingerprint,
+                    layer: layer
+                ),
+                state,
+                "known cursor preserved across SnowShot window families"
+            )
+        }
+        try checkEqual(
+            CursorVisibilityPolicy.snowShotWindowFamily(layer: layer),
+            expected,
+            "SnowShot window family at layer \(layer)"
+        )
+    }
+    try checkEqual(
+        CursorVisibilityPolicy.resolveSnowShotCursorState(
+            systemState: .unknown,
+            fingerprint: nil,
+            layer: 153
+        ),
+        .move,
+        "unknown pinned cursor stays visible as move"
+    )
+    try checkEqual(
+        CursorVisibilityPolicy.resolveSnowShotCursorState(
+            systemState: .unknown,
+            fingerprint: nil,
+            layer: 872
+        ),
+        .crosshair,
+        "unknown capture overlay cursor stays visible as crosshair"
+    )
+    try checkEqual(
+        CursorVisibilityPolicy.resolveSnowShotCursorState(
+            systemState: .unknown,
+            fingerprint: nil,
+            layer: 1000
+        ),
+        .arrow,
+        "unknown screenshot cursor stays visible as arrow"
+    )
+    try checkEqual(
+        CursorVisibilityPolicy.resolveSnowShotCursorState(
+            systemState: .link,
+            fingerprint: nil,
+            layer: 1000
+        ),
+        .link,
+        "known SnowShot cursor is preserved"
+    )
 }
 
 func testSharedCursorSnapshotCodec() throws {
@@ -623,6 +711,13 @@ func testSharedCursorSnapshotCodec() throws {
     try checkEqual(encoded.count, SharedCursorSnapshot.headerByteCount + pixels.count, "snapshot size")
     try checkEqual(Array(encoded.prefix(8)), Array("MORPHCUR".utf8), "snapshot magic")
     try checkEqual(SharedCursorSnapshot.decode(encoded), snapshot, "snapshot round trip")
+    var fallback = encoded
+    fallback[12] = 3
+    try checkEqual(SharedCursorSnapshot.decode(fallback)?.encoded(), fallback, "capture-only fallback")
+    fallback[12] = 2
+    try check(SharedCursorSnapshot.decode(fallback) == nil, "inactive fallback rejected")
+    fallback[12] = 5
+    try check(SharedCursorSnapshot.decode(fallback) == nil, "unknown snapshot flags rejected")
 
     try check(
         SharedCursorSnapshot(

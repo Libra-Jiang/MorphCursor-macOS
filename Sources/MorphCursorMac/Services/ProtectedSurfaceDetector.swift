@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Carbon
 import CoreGraphics
 import Foundation
@@ -13,9 +14,55 @@ public enum ProtectedSurfaceKind: String, Equatable, Sendable {
     case taskSwitcher
     case missionControl
     case screenshotUI
+    case snowShotUI
     case loginWindow
     case lockScreen
     case systemOverlay
+
+    var usesShellPreference: Bool {
+        self != .screenshotUI && self != .snowShotUI
+    }
+
+    var sharesThemeDuringNativeFallback: Bool {
+        self == .dock || self == .missionControl || self == .taskSwitcher
+    }
+}
+
+enum MacCursorRouting {
+    static func themeState(
+        state: CursorState,
+        fingerprint: String?,
+        surface: ProtectedSurfaceInfo?,
+        settings: CursorSettings
+    ) -> CursorState? {
+        guard settings.hideNativeCursor else { return nil }
+        let resolved: CursorState
+        switch surface?.kind {
+        case .snowShotUI:
+            resolved = CursorVisibilityPolicy.resolveSnowShotCursorState(
+                systemState: state, fingerprint: fingerprint, layer: surface?.layer ?? 0
+            )
+        case .screenshotUI:
+            resolved = CursorVisibilityPolicy.resolveScreenshotCursorState(
+                systemState: state,
+                fingerprint: fingerprint,
+                bundleIdentifier: surface?.bundleIdentifier,
+                ownerName: surface?.ownerName
+            )
+        case .loginWindow, .lockScreen:
+            return nil
+        case nil:
+            resolved = state
+        default:
+            resolved = state == .unknown ? .arrow : state
+        }
+        guard CursorVisibilityPolicy.shouldRenderOverlay(
+            state: resolved,
+            shellFallbackEnabled: settings.shellCursorFallback,
+            pointerOverProtectedShell: surface?.kind.usesShellPreference == true
+        ) else { return nil }
+        return resolved
+    }
 }
 
 public struct ProtectedSurfaceInfo: Equatable, Sendable {
@@ -154,39 +201,83 @@ public struct ProtectedSurfaceDetector: Sendable {
     }
 
     public func detect(quartzPoint: CGPoint) -> ProtectedSurfaceInfo? {
-        let session = SessionStateDetector.current()
-        let windows = CGWindowSnapshot.onScreenWindows()
-        let mainArea = max(CGWindowSnapshot.mainDisplayBounds.width * CGWindowSnapshot.mainDisplayBounds.height, 1)
+        let displayBounds = CGWindowSnapshot.activeDisplays().first { display in
+            display.bounds.contains(quartzPoint)
+        }?.bounds ?? CGWindowSnapshot.mainDisplayBounds
+        return detect(
+            quartzPoint: quartzPoint,
+            windows: CGWindowSnapshot.onScreenWindows(),
+            session: SessionStateDetector.current(),
+            displayBounds: displayBounds,
+            currentProcessID: getpid(),
+            accessibilityHitTest: { accessibilityOwnerPID(at: quartzPoint) }
+        )
+    }
 
-        if let screenshot = windows.first(where: {
-            isScreenshotUI($0)
-                && $0.alpha > 0.01
-                && $0.layer >= 100
-        }) {
-            return ProtectedSurfaceInfo(
-                kind: .screenshotUI,
-                ownerName: screenshot.ownerName,
-                bundleIdentifier: screenshot.bundleIdentifier,
-                ownerPID: screenshot.ownerPID,
-                layer: screenshot.layer,
-                bounds: screenshot.bounds,
-                windowNumber: screenshot.windowNumber
-            )
+    func detect(
+        quartzPoint: CGPoint,
+        windows: [CGWindowRecord],
+        session: SessionSecurityState,
+        displayBounds: CGRect,
+        currentProcessID: pid_t,
+        pointerOwnerPID: pid_t? = nil,
+        accessibilityHitTest: (() -> pid_t?)? = nil
+    ) -> ProtectedSurfaceInfo? {
+        let displayArea = displayBounds.width * displayBounds.height
+        guard quartzPoint.x.isFinite,
+              quartzPoint.y.isFinite,
+              displayBounds.size.width > 0,
+              displayBounds.size.height > 0,
+              displayBounds.contains(quartzPoint),
+              displayArea.isFinite,
+              displayArea > 0 else {
+            return nil
         }
+        var resolvedPointerOwnerPID = pointerOwnerPID.flatMap { ownerPID in
+            ownerPID > 0 ? ownerPID : nil
+        }
+        var didResolvePointerOwner = pointerOwnerPID != nil
 
         for window in windows {
-            guard window.alpha > 0.01,
-                  window.ownerPID != getpid(),
-                  window.layer < CGWindowSnapshot.cursorWindowLayer,
-                  window.bounds.width > 0,
-                  window.bounds.height > 0,
-                  window.bounds.contains(quartzPoint),
-                  let kind = classify(
-                      window,
-                      session: session,
-                      mainDisplayArea: mainArea
-                  ) else {
+            if window.layer >= CGWindowSnapshot.cursorWindowLayer - 1,
+               window.bundleIdentifier?.lowercased() == "com.librajiang.morphcursor" {
                 continue
+            }
+            guard window.alpha.isFinite,
+                  window.alpha > 0.01,
+                  window.ownerPID != currentProcessID,
+                  window.layer < CGWindowSnapshot.cursorWindowLayer,
+                  window.bounds.size.width > 0,
+                  window.bounds.size.height > 0,
+                  window.bounds.minX.isFinite,
+                  window.bounds.minY.isFinite,
+                  window.bounds.maxX.isFinite,
+                  window.bounds.maxY.isFinite,
+                  window.bounds.contains(quartzPoint) else {
+                continue
+            }
+            guard let kind = classify(
+                window,
+                session: session,
+                displayArea: displayArea
+            ) else {
+                return nil
+            }
+            if kind == .snowShotUI, !didResolvePointerOwner {
+                let hitTestOwnerPID = accessibilityHitTest?()
+                resolvedPointerOwnerPID = hitTestOwnerPID.flatMap { ownerPID in
+                    ownerPID > 0 ? ownerPID : nil
+                }
+                didResolvePointerOwner = true
+            }
+            if kind != .loginWindow,
+               kind != .lockScreen,
+               let resolvedPointerOwnerPID,
+               resolvedPointerOwnerPID != window.ownerPID {
+                if kind == .snowShotUI {
+                    continue
+                }
+                return nil
             }
             return ProtectedSurfaceInfo(
                 kind: kind,
@@ -201,18 +292,47 @@ public struct ProtectedSurfaceDetector: Sendable {
         return nil
     }
 
+    private func accessibilityOwnerPID(at quartzPoint: CGPoint) -> pid_t? {
+        guard AXIsProcessTrusted() else {
+            return nil
+        }
+        let horizontalPosition = Float(quartzPoint.x)
+        let verticalPosition = Float(quartzPoint.y)
+        let systemWideElement = AXUIElementCreateSystemWide()
+        guard horizontalPosition.isFinite,
+              verticalPosition.isFinite,
+              AXUIElementSetMessagingTimeout(systemWideElement, 0.05) == .success else {
+            return nil
+        }
+        var element: AXUIElement?
+        let status = AXUIElementCopyElementAtPosition(
+            systemWideElement,
+            horizontalPosition,
+            verticalPosition,
+            &element
+        )
+        guard status == .success, let element else {
+            return nil
+        }
+        var ownerPID: pid_t = 0
+        guard AXUIElementGetPid(element, &ownerPID) == .success, ownerPID > 0 else {
+            return nil
+        }
+        return ownerPID
+    }
+
     private func classify(
         _ window: CGWindowRecord,
         session: SessionSecurityState,
-        mainDisplayArea: CGFloat
+        displayArea: CGFloat
     ) -> ProtectedSurfaceKind? {
         let bundle = window.bundleIdentifier?.lowercased()
         let owner = window.ownerName.lowercased()
-        let areaRatio = window.bounds.width * window.bounds.height / mainDisplayArea
+        let areaRatio = window.bounds.width * window.bounds.height / displayArea
 
         if bundle == "com.apple.dock" || owner == "dock" || owner == "程序坞" {
-            if window.layer <= 20, areaRatio > 0.7 {
-                return nil
+            if areaRatio > 0.7 {
+                return window.layer > 20 ? .missionControl : nil
             }
             if window.layer > 20, areaRatio > 0.15 {
                 return .taskSwitcher
@@ -242,11 +362,21 @@ public struct ProtectedSurfaceDetector: Sendable {
             return session.isScreenLocked ? .lockScreen : .loginWindow
         }
 
-        if isScreenshotUI(window), window.layer >= 100 {
+        if CursorVisibilityPolicy.isSnowShotApplication(
+            bundleIdentifier: window.bundleIdentifier,
+            ownerName: window.ownerName
+        ) {
+            return .snowShotUI
+        }
+
+        if isSystemScreenshotUI(window), window.layer >= 100 {
             return .screenshotUI
         }
 
         if bundle == "com.apple.windowmanager" || owner == "windowmanager" {
+            if areaRatio > 0.7 && window.layer <= 0 {
+                return nil
+            }
             return areaRatio > 0.15 ? .missionControl : .systemOverlay
         }
 
@@ -260,7 +390,7 @@ public struct ProtectedSurfaceDetector: Sendable {
             if (window.layer == 24 || window.layer == 25), window.bounds.height <= 64 {
                 return .menuBar
             }
-            if window.layer >= 100, areaRatio > 0.15 {
+            if window.layer >= 100, areaRatio > 0.15, areaRatio <= 0.7 {
                 return .taskSwitcher
             }
             return nil
@@ -269,20 +399,13 @@ public struct ProtectedSurfaceDetector: Sendable {
         return nil
     }
 
-    private func isScreenshotUI(_ window: CGWindowRecord) -> Bool {
-        if CursorVisibilityPolicy.isSnowShotApplication(
-            bundleIdentifier: window.bundleIdentifier,
-            ownerName: window.ownerName
-        ) {
-            return window.layer >= 1_000
-        }
+    private func isSystemScreenshotUI(_ window: CGWindowRecord) -> Bool {
         let bundle = window.bundleIdentifier?.lowercased() ?? ""
         let owner = window.ownerName.lowercased()
-        return Self.screenshotBundleIdentifiers.contains(bundle)
-            || owner.contains("screenshot")
-            || owner.contains("screencapture")
-            || owner.contains("截屏")
-            || owner.contains("截圖")
+        if !bundle.isEmpty {
+            return Self.screenshotBundleIdentifiers.contains(bundle)
+        }
+        return ["screenshot", "screenshotcontrols", "screencaptureui", "截屏", "截圖"].contains(owner)
     }
 
     private static let screenshotBundleIdentifiers: Set<String> = [

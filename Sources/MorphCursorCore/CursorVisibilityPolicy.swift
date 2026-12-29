@@ -1,6 +1,14 @@
 import Foundation
 
 public enum CursorVisibilityPolicy {
+    public enum SnowShotWindowFamily: String, Equatable, Sendable {
+        case normal
+        case desktopToolbar
+        case pinned
+        case captureOverlay
+        case screenshot
+    }
+
     private static let snowShotBundleIdentifiers: Set<String> = [
         "com.snowshot.snow_shot",
         "com.snowshot.snow_shot_mini"
@@ -15,10 +23,51 @@ public enum CursorVisibilityPolicy {
         ownerName: String?
     ) -> Bool {
         let bundle = bundleIdentifier?.lowercased() ?? ""
-        let owner = ownerName?.lowercased() ?? ""
-        return snowShotBundleIdentifiers.contains(bundle)
-            || owner.contains("snow shot")
-            || owner.contains("snowshot")
+        if !bundle.isEmpty {
+            return snowShotBundleIdentifiers.contains(bundle)
+        }
+        switch ownerName?.lowercased() {
+        case "snow shot", "snow shot mini", "snowshot", "snowshot mini", "snow_shot", "snow_shot_mini":
+            return true
+        default:
+            return false
+        }
+    }
+
+    public static func snowShotWindowFamily(layer: Int) -> SnowShotWindowFamily {
+        switch layer {
+        case 1_000...:
+            return .screenshot
+        case 872...999:
+            return .captureOverlay
+        case 153...280:
+            return .pinned
+        case 25...152:
+            return .desktopToolbar
+        default:
+            return .normal
+        }
+    }
+
+    public static func resolveSnowShotCursorState(
+        systemState: CursorState,
+        fingerprint: String?,
+        layer: Int
+    ) -> CursorState {
+        guard systemState == .unknown else {
+            return systemState
+        }
+        if let fingerprint, snowShotMoveFingerprints.contains(fingerprint) {
+            return .move
+        }
+        switch snowShotWindowFamily(layer: layer) {
+        case .pinned:
+            return .move
+        case .captureOverlay:
+            return .crosshair
+        case .normal, .desktopToolbar, .screenshot:
+            return .arrow
+        }
     }
 
     public static func resolveScreenshotCursorState(
@@ -81,7 +130,7 @@ public enum CursorVisibilityPolicy {
         state != .unknown
             && !fullscreenYieldActive
             && !pointerOverElevatedWindow
-            && !(shellFallbackEnabled && pointerOverProtectedShell)
+            && (!pointerOverProtectedShell || shellFallbackEnabled)
     }
 
     public static func shouldAllowFinderInFullscreen(

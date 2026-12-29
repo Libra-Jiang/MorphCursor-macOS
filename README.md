@@ -103,7 +103,7 @@ ditto "dist/MorphCursor.app" "/Applications/MorphCursor.app"
 open "/Applications/MorphCursor.app"
 ```
 
-`scripts/build-app.sh` 会运行核心与渲染测试、生成图标、组装 `.app`、嵌入更新辅助程序并进行 ad-hoc 签名。
+`scripts/build-app.sh` 会运行核心、渲染与 macOS 窗口路由测试（测试使用 Swift 6 和 Swift Testing）、生成图标、组装 `.app`、嵌入更新辅助程序并进行 ad-hoc 签名。
 
 ## 诊断与验证
 
@@ -124,12 +124,12 @@ open "/Applications/MorphCursor.app"
 macOS 没有 Windows 的 `SetSystemCursor`、UIAccess、注册表系统指针方案或安全桌面公开接口。本项目的处理方式：
 
 - 通过 `NSCursor.currentSystem` 的图像指纹识别内置光标，用高层级透明覆盖层绘制主题指针，并用 `CGDisplayHideCursor` / `CGDisplayShowCursor` 隐藏与恢复原生光标。
-- 覆盖层不参与屏幕捕获；截图选区内外都持续显示主题指针，截图结果中不会包含该指针。SnowShot 选区内部的系统移动光标会映射为主题移动指针，其他未知截图光标回退主题箭头。Dock 强制显示原生光标时，Morph 覆盖层会退让以避免双指针。
+- 程序坞和调度中心默认优先使用主题指针。若 macOS 持续显示系统箭头，MorphCursor 暂时撤下图层，避免双指针。关闭“隐藏 macOS 原生指针”仅显示系统指针。
 - 未知或自定义光标、安全输入、锁屏 / 登录界面回退原生指针。
 - Wait / AppStarting / Help / Up / 自定义对角缩放等无稳定公开常量的状态在预览与试验场中完整可用，实时识别采用公开光标与系统表面检测的最佳努力策略。
 - 全屏检测使用前台应用窗口覆盖整屏的启发式；隐藏菜单栏的非全屏窗口可能被判定为全屏。
 - 刷新率设置是上限，实际帧率受显示器刷新与系统合成限制。
-- 覆盖层使用 `sharingType = .none` 排除屏幕捕获；不同录屏软件使用的捕获 API 可能不同，首次使用时建议先实测。
+- SnowShot 选区、贴图和工具栏按命中窗口处理。屏幕上的主题指针和最终导出的指针分别由两个应用决定。`sharingType = .none` 无法保证 ScreenCaptureKit 排除覆盖层，SnowShot 1.9.9 未内置主题快照读取。详见 [兼容性排查](docs/CURSOR-INTEROP.md)。
 
 这些差异不涉及上游核心视觉、物理、主题和交互功能的删减，详见 [功能对齐表](docs/FEATURE-PARITY.md)。
 

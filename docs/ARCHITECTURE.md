@@ -39,7 +39,7 @@ NSCursor.currentSystem 指纹 + CGEventSource 按钮状态
                     v
         子 CALayer（仅移动/更新指针图层的 position 与 contents）
                     |
-     SystemCursorController（多屏隐藏 / 恢复 + 恢复 guard）
+     SystemCursorController（全局一次隐藏 / 恢复 + 恢复 guard）
 ```
 
 ## 坐标与刷新
@@ -53,17 +53,16 @@ NSCursor.currentSystem 指纹 + CGEventSource 按钮状态
 
 ## 光标隐藏与恢复
 
-1. `SystemCursorController` 对所有活动显示器调用 `CGDisplayHideCursor`，记录成功次数；可选设置 `SetsCursorInBackground` 允许后台应用隐藏光标。
-2. 隐藏状态切换时确认隐藏，运行期间最多每 500 ms 低频率重新确认；不再逐帧触发 SkyLight 查询。
-3. 暂停、未知光标、系统界面关闭备用、全屏关闭备用、安全输入、锁屏、休眠、退出时恢复。
-4. `CursorRecoveryGuard` 是同一可执行文件的 `--cursor-guard` 子进程。正常退出先 `restore()` 再写取消文件；主进程异常退出时 guard 检测父 PID 消失并调用 `CGDisplayShowCursor`。
-5. 恢复顺序与隐藏计数严格配对，避免残留隐藏。
+1. 在活动空间渲染出可用帧后，`CursorHandoff` 尝试取得一次原生隐藏。Quartz 忽略显示器参数。控制器仅在持有隐藏时启用后台光标控制，释放失败会保留待恢复状态。
+2. 静止时检测原生指针是否重现，进入空闲不触发隐藏。系统临时揭示指针时先配对释放，再立即尝试一次隐藏。系统持续要求显示原生指针时，撤下覆盖层，同一表面限制重试频率。
+3. 暂停、安全输入与挂起状态解除隐藏。锁屏、屏幕休眠、系统休眠、会话失焦分别计数为独立条件，唤醒后等待下一可用帧。
+4. `CursorRecoveryGuard` 在私有临时目录记录隐藏标记。父进程异常退出时，仅在有标记且探针报告不可见时尝试一次恢复。
 
 ## 系统界面与全屏
 
-- `ProtectedSurfaceDetector` 枚举屏幕上窗口，识别 Dock、SystemUIServer / 菜单栏、Control Center、Notification Center、Spotlight、应用切换器、Mission Control、截图与锁屏。截图界面不是遮挡表面：覆盖层继续显示，并以 `sharingType = .none` 避免进入截图。SnowShot / SnowShot Mini 的高层截图层使用共享策略识别；已知选区移动光标指纹解析为四向移动状态，其余未知截图光标回退主题箭头，并在全屏静态帧重置时沿用解析后的状态。
-- Dock 等系统界面可能强制揭示原生光标；当检测到原生光标已可见时，覆盖层暂时退出，只保留原生指针，并在原生隐藏稳定后恢复，避免覆盖层与原生光标叠加。
-- 覆盖层通过 `SharedCursorSnapshotProvider` 输出当前主题指针的静态 RGBA 快照与热点。SnowShot 可在原生光标被隐藏时读取该快照，供其截图指针显示功能使用。
+- `ProtectedSurfaceDetector` 在后台按当前显示器、指针位置和遮挡顺序检测。仅 SnowShot 候选需要检查辅助功能归属。系统窗口归类仍为启发式。
+- `MacCursorRouting` 统一判断主题状态与用户设置。命中普通应用的未知指纹时交还原生指针。系统备用开启时，普通系统界面的未知形态使用主题箭头，登录和锁屏除外。
+- `SharedCursorSnapshotProvider` 输出静态 RGBA 快照与热点。MORPHCUR v1 标志位 0 代表有效，位 1 代表系统暂时显示原生时仍允许捕获主题，只用于程序坞、调度中心或切换器。登录、暂停或安全输入时撤销快照。未改造的 SnowShot 1.9.9 不消费该文件。详见 [兼容性排查](CURSOR-INTEROP.md)。
 - 系统界面且启用「系统界面使用备用指针」时继续由覆盖层绘制主题指针；关闭「备用指针保留弹性和按键动效」则强制静态帧。
 - `FullscreenDetector` 检查前台非系统应用是否存在覆盖某块显示器 ≥99.5% 的窗口；启用全屏避让时进入静态主题指针。Finder 默认全屏阻塞，可由独立的 `finderInFullscreen` 开关覆盖静态避让；保护界面仍始终阻止 Finder。
 - `SessionStateDetector` 使用缓存的 `CGSessionCopyCurrentDictionary` 会话标志与实时 `IsSecureEventInputEnabled` 判断锁屏 / 安全输入。

@@ -7,6 +7,7 @@ public struct SharedCursorSnapshot: Equatable, Sendable {
     public static let maximumPixelSide = 1_024
 
     public let active: Bool
+    public let captureDuringNativeFallback: Bool
     public let processIdentifier: Int32
     public let generatedAtMilliseconds: UInt64
     public let pixelWidth: Int
@@ -19,6 +20,7 @@ public struct SharedCursorSnapshot: Equatable, Sendable {
 
     public init?(
         active: Bool = true,
+        captureDuringNativeFallback: Bool = false,
         processIdentifier: Int32,
         generatedAtMilliseconds: UInt64,
         pixelWidth: Int,
@@ -43,6 +45,7 @@ public struct SharedCursorSnapshot: Equatable, Sendable {
             return nil
         }
         self.active = active
+        self.captureDuringNativeFallback = active && captureDuringNativeFallback
         self.processIdentifier = processIdentifier
         self.generatedAtMilliseconds = generatedAtMilliseconds
         self.pixelWidth = pixelWidth
@@ -57,6 +60,7 @@ public struct SharedCursorSnapshot: Equatable, Sendable {
     public func encoded() -> Data? {
         guard let validated = Self(
             active: active,
+            captureDuringNativeFallback: captureDuringNativeFallback,
             processIdentifier: processIdentifier,
             generatedAtMilliseconds: generatedAtMilliseconds,
             pixelWidth: pixelWidth,
@@ -72,7 +76,8 @@ public struct SharedCursorSnapshot: Equatable, Sendable {
         var data = Data(capacity: Self.headerByteCount + validated.premultipliedRGBA.count)
         data.append(Self.magic)
         Self.append(Self.version, to: &data)
-        Self.append(validated.active ? UInt32(1) : UInt32(0), to: &data)
+        let flags: UInt32 = (validated.active ? 1 : 0) | (validated.captureDuringNativeFallback ? 2 : 0)
+        Self.append(flags, to: &data)
         Self.append(validated.processIdentifier, to: &data)
         Self.append(UInt32(validated.pixelWidth), to: &data)
         Self.append(UInt32(validated.pixelHeight), to: &data)
@@ -93,6 +98,7 @@ public struct SharedCursorSnapshot: Equatable, Sendable {
             return nil
         }
         let flags = readUInt32(bytes, at: 12)
+        guard flags == 0 || flags == 1 || flags == 3 else { return nil }
         let processIdentifier = Int32(bitPattern: readUInt32(bytes, at: 16))
         let pixelWidth = Int(readUInt32(bytes, at: 20))
         let pixelHeight = Int(readUInt32(bytes, at: 24))
@@ -108,6 +114,7 @@ public struct SharedCursorSnapshot: Equatable, Sendable {
         }
         return SharedCursorSnapshot(
             active: flags & 1 == 1,
+            captureDuringNativeFallback: flags & 2 == 2,
             processIdentifier: processIdentifier,
             generatedAtMilliseconds: generatedAtMilliseconds,
             pixelWidth: pixelWidth,

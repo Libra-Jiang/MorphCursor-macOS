@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import MorphCursorCore
 
 public struct FullscreenDetection: Equatable, Sendable {
     public let isFullscreen: Bool
@@ -59,6 +60,10 @@ public struct FullscreenDetector {
         let bundleIdentifier = frontmost.bundleIdentifier
         let ownerName = frontmost.localizedName
         guard pid > 0, pid != getpid(),
+              !CursorVisibilityPolicy.isSnowShotApplication(
+                  bundleIdentifier: bundleIdentifier,
+                  ownerName: ownerName
+              ),
               !SystemSurfaceClassifier.isSystemApplication(
                   bundleIdentifier: bundleIdentifier,
                   ownerName: ownerName

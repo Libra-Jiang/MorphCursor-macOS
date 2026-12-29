@@ -879,13 +879,13 @@ struct SettingsView: View {
                     .padding(.bottom, 4)
                 ToggleRow(
                     title: "隐藏 macOS 原生指针",
-                    detail: "在普通桌面与系统界面用同主题覆盖指针替换系统指针。",
+                    detail: "开启后用主题指针接管，关闭后只显示原生指针。",
                     isOn: binding(\.hideNativeCursor)
                 )
                 Divider().overlay(Warm.edge)
                 ToggleRow(
                     title: "系统界面使用备用指针",
-                    detail: "Dock、菜单栏、Control Center、Spotlight 与应用切换器使用当前主题。",
+                    detail: "在程序坞、调度中心和菜单栏优先显示主题指针。系统强制显示原生指针时暂时让出。",
                     isOn: Binding(
                         get: { model.settings.shellCursorFallback },
                         set: { model.setShellFallback($0) }

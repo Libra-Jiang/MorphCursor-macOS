@@ -11,7 +11,7 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --self-test
 dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 ```
 
-`CoreTests` 包含 28 组断言：
+`CoreTests` 包含 30 组断言：
 
 - 设置默认值、夹取、旧版本迁移与持久化。
 - 颜色模式与 Alpha 保留。
@@ -20,7 +20,7 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 - 弹簧、视觉惯性、锚定拖拽、径向拉伸与帧节流。
 - 左/中/右键绑定、共享释放、按压与回弹。
 - 摇晃检测、折返/画圈拒绝、果冻、星星时序、变帧与点击收回。
-- 系统光标缩放与保护界面分类。
+- 系统光标缩放与保护界面分类。模拟短暂揭示、持续揭示、探针缺失、恢复失败与重试，检查最多一次隐藏且恢复配对。
 - SnowShot / SnowShot Mini 识别、选区移动光标指纹解析与未知光标回退。
 - 共享光标快照二进制头、PID/尺寸/热点/Alpha 校验与往返编码。
 
@@ -60,6 +60,13 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 16. v1.0.7 截图选区回归：截图 App 激活后覆盖层面板保持 onscreen，选区内外移动不再出现原生指针闪现/消失；系统光标指纹未知时继续绘制主题箭头；完成区域截图后覆盖层保持显示，退出截图无原生光标闪烁。
 17. v1.0.8 SnowShot 回归：SnowShot 1.9.4 选区 `(350,250)–(850,650)` 内，`cursorState=Unknown` 且指纹为 `16x16:4dd827…` 时覆盖层保持 onscreen，并解析为主题 `.move`；四边识别垂直/水平缩放、四角识别对角缩放，初始框选准星与工具栏箭头不受影响；全屏静态模式下解析后的 `.move` 不会重置回未知箭头。
 18. v1.0.9 Dock 回归：指针进入自动隐藏 Dock 后，`CGCursorIsVisible` 翻为 1 时 Morph 覆盖层在约 40ms 内退出，Dock 悬停期间不再同时可见两个指针；离开 Dock 后覆盖层恢复且原生重新隐藏。共享光标快照在覆盖层退让期间仍保持可读。
+19. v1.0.10 实机只核对了 SnowShot 1.9.9 截图选区分类及全屏误判。贴图拖动、缩放、穿透与跨屏切换尚未实测。
+
+## v1.0.11 兼容性验收
+
+- `scripts/build-app.sh` 包含 MacTests。用合成的屏幕、窗口与命中 PID 检查跨屏、穿透、遮挡、系统界面开关、锁屏与睡眠交错，不操作桌面。
+- 实机验收需区分“持续显示单个 Morph”“单个原生指针”“双指针”“两者都没有”。分别观察静止时切换调度中心、进入及离开自动隐藏的 Dock、贴图拖动和点击穿透。录屏中未出现箭头不能单独证明屏幕上没有指针。
+- 另验普通截图、重新捕获、反引号切换和录屏高亮，记录导出结果与现场可见指针各自的状态。
 
 ## 发布前检查
 

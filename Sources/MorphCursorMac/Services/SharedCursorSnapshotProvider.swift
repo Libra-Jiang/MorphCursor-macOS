@@ -6,6 +6,7 @@ final class SharedCursorSnapshotProvider {
     private struct DesiredSnapshot: Equatable {
         let settings: CursorSettings
         let state: CursorState
+        let captureDuringNativeFallback: Bool
     }
 
     private let lock = NSLock()
@@ -33,14 +34,10 @@ final class SharedCursorSnapshotProvider {
         deactivate()
     }
 
-    func update(settings: CursorSettings, state: CursorState, active: Bool) {
-        guard active else {
-            deactivate()
-            return
-        }
-        var normalized = settings.normalize()
-        normalized.showDiagnostics = false
-        let next = DesiredSnapshot(settings: normalized, state: state)
+    func update(settings: CursorSettings, state: CursorState, captureDuringNativeFallback: Bool = false) {
+        let next = DesiredSnapshot(
+            settings: settings, state: state, captureDuringNativeFallback: captureDuringNativeFallback
+        )
 
         lock.lock()
         guard desired != next else {
@@ -57,6 +54,8 @@ final class SharedCursorSnapshotProvider {
             guard let self else {
                 return
             }
+            var normalized = settings.normalize()
+            normalized.showDiagnostics = false
             let data: Data?
             if let bitmap = SharedCursorBitmapRenderer.render(
                 settings: normalized,
@@ -64,6 +63,7 @@ final class SharedCursorSnapshotProvider {
             ) {
                 let now = UInt64(Date().timeIntervalSince1970 * 1_000)
                 data = SharedCursorSnapshot(
+                    captureDuringNativeFallback: captureDuringNativeFallback,
                     processIdentifier: getpid(),
                     generatedAtMilliseconds: now,
                     pixelWidth: bitmap.pixelWidth,
@@ -84,7 +84,7 @@ final class SharedCursorSnapshotProvider {
                 return
             }
             guard let data else {
-                try? FileManager.default.removeItem(at: outputURL)
+                removeSnapshot()
                 return
             }
             write(data)
@@ -93,23 +93,23 @@ final class SharedCursorSnapshotProvider {
 
     func deactivate() {
         lock.lock()
+        defer { lock.unlock() }
         guard desired != nil || fileMayExist else {
-            lock.unlock()
             return
         }
         desired = nil
         generation &+= 1
-        let removedGeneration = generation
-        lock.unlock()
+        removeSnapshot()
+    }
 
-        queue.sync {
-            lock.lock()
-            defer { lock.unlock() }
-            guard generation == removedGeneration, desired == nil else {
-                return
-            }
-            try? FileManager.default.removeItem(at: outputURL)
+    private func removeSnapshot() {
+        do {
+            try FileManager.default.removeItem(at: outputURL)
             fileMayExist = false
+        } catch CocoaError.fileNoSuchFile {
+            fileMayExist = false
+        } catch {
+            fileMayExist = true
         }
     }
 
@@ -128,6 +128,7 @@ final class SharedCursorSnapshotProvider {
                 ofItemAtPath: outputURL.path
             )
         } catch {
+            removeSnapshot()
             Diagnostics.log("Unable to update shared cursor snapshot: \(error)")
         }
     }

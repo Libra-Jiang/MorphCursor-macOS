@@ -62,11 +62,17 @@ enum DiagnosticsCLI {
 
     private static func runDiagnostics() {
         let detector = CursorStateDetector()
-        let state = detector.detectState(forceRefresh: true)
+        let detection = detector.detect(forceRefresh: true)
         let session = SessionStateDetector.current(forceRefresh: true)
         let surface = ProtectedSurfaceDetector().detectCurrent()
-        let fullscreen = FullscreenDetector().detect()
+        let fullscreen = FullscreenDetector().detect(protectedSurfaceActive: surface != nil)
         let store = SettingsStore()
+        let theme = MacCursorRouting.themeState(
+            state: detection.state,
+            fingerprint: detection.fingerprint,
+            surface: surface,
+            settings: store.load()
+        )
         let startup = StartupRegistration()
         let output: [String: Any] = [
             "app": "MorphCursor",
@@ -78,8 +84,12 @@ enum DiagnosticsCLI {
             "accessibilityTrusted": AXIsProcessTrusted(),
             "inputMonitoringTrusted": CGPreflightListenEventAccess(),
             "backgroundCursorControl": SystemCursorController.isBackgroundCursorControlAvailable,
-            "cursorState": state.rawValue,
-            "cursorFingerprint": detector.currentFingerprint(forceRefresh: true) ?? "",
+            "cursorState": detection.state.rawValue,
+            "cursorFingerprint": detection.fingerprint ?? "",
+            "preferredCursor": session.isInteractive && !session.isSecureInputEnabled
+                ? (theme?.rawValue ?? "Native") : "Native",
+            "nativeCursorVisible": CursorVisibilitySPI.isVisible().map { $0 as Any } ?? NSNull(),
+            "protectedSurfaceLayer": surface.map { $0.layer as Any } ?? NSNull(),
             "sessionOnConsole": session.isOnConsole,
             "sessionLoginDone": session.loginDone,
             "sessionLocked": session.isScreenLocked,
