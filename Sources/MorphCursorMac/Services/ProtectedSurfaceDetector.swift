@@ -2,6 +2,7 @@ import AppKit
 import Carbon
 import CoreGraphics
 import Foundation
+import MorphCursorCore
 
 public enum ProtectedSurfaceKind: String, Equatable, Sendable {
     case dock
@@ -269,6 +270,12 @@ public struct ProtectedSurfaceDetector: Sendable {
     }
 
     private func isScreenshotUI(_ window: CGWindowRecord) -> Bool {
+        if CursorVisibilityPolicy.isSnowShotApplication(
+            bundleIdentifier: window.bundleIdentifier,
+            ownerName: window.ownerName
+        ) {
+            return window.layer >= 1_000
+        }
         let bundle = window.bundleIdentifier?.lowercased() ?? ""
         let owner = window.ownerName.lowercased()
         return Self.screenshotBundleIdentifiers.contains(bundle)

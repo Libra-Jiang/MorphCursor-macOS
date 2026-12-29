@@ -11,7 +11,7 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --self-test
 dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 ```
 
-`CoreTests` 包含 26 组断言：
+`CoreTests` 包含 27 组断言：
 
 - 设置默认值、夹取、旧版本迁移与持久化。
 - 颜色模式与 Alpha 保留。
@@ -21,6 +21,7 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 - 左/中/右键绑定、共享释放、按压与回弹。
 - 摇晃检测、折返/画圈拒绝、果冻、星星时序、变帧与点击收回。
 - 系统光标缩放与保护界面分类。
+- SnowShot / SnowShot Mini 识别、选区移动光标指纹解析与未知光标回退。
 
 `RenderingTests` 生成 `dist/previews/*.png` 并断言：
 
@@ -31,6 +32,7 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 - 摇晃放大、星星、点击收回。
 - 五种颜色模式、Alpha 与诊断叠层。
 - 锚定与径向惯性形变。
+- 全屏静态帧以解析后的截图移动状态重置时，不再从未知状态退回箭头。
 
 ## 本机实机验收
 
@@ -54,6 +56,7 @@ dist/MorphCursor.app/Contents/MacOS/MorphCursor --diagnostics
 14. 新渲染路径截图回归：固定全屏面板设置 `sharingType = .none` 后，截屏裁剪区域不包含主题指针；临时开启 `sharingType = .readWrite` 时可见方向正常、Finder 放大与普通指针，并已恢复为 `.none`。
 15. 设置页切换回归：修复前 `NSSliderTickMarks._rebuildTickMarkRectCache` 导致运动页采样约 271ms 卡顿；v1.0.6 连续 `NSSlider` + 常驻页面后 tick 热点为 0，五页 AXPress 约 `25–40ms`，真实鼠标逐页点击与截图正常；方向键与 AXIncrement/Decrement 均按原 step（刷新率 140↔141）、拖动手感正常；AX 树仅暴露当前页，Finder 预览延迟启动且停止后内存回落。
 16. v1.0.7 截图选区回归：截图 App 激活后覆盖层面板保持 onscreen，选区内外移动不再出现原生指针闪现/消失；系统光标指纹未知时继续绘制主题箭头；完成区域截图后覆盖层保持显示，退出截图无原生光标闪烁。
+17. v1.0.8 SnowShot 回归：SnowShot 1.9.4 选区 `(350,250)–(850,650)` 内，`cursorState=Unknown` 且指纹为 `16x16:4dd827…` 时覆盖层保持 onscreen，并解析为主题 `.move`；四边识别垂直/水平缩放、四角识别对角缩放，初始框选准星与工具栏箭头不受影响；全屏静态模式下解析后的 `.move` 不会重置回未知箭头。
 
 ## 发布前检查
 

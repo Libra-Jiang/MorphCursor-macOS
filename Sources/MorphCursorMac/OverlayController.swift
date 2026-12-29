@@ -595,8 +595,13 @@ final class OverlayController {
         let frameStart = CACurrentMediaTime()
 
         let screenshotSurfaceActive = protectedSurface?.kind == .screenshotUI
-        let renderState = screenshotSurfaceActive && snapshot.state == .unknown
-            ? CursorState.arrow
+        let renderState = screenshotSurfaceActive
+            ? CursorVisibilityPolicy.resolveScreenshotCursorState(
+                systemState: snapshot.state,
+                fingerprint: snapshot.cursorFingerprint,
+                bundleIdentifier: protectedSurface?.bundleIdentifier,
+                ownerName: protectedSurface?.ownerName
+            )
             : snapshot.state
         let stateKnown = renderState != .unknown
         let isProtected = protectedSurface != nil && !screenshotSurfaceActive
@@ -684,7 +689,7 @@ final class OverlayController {
         let visualPosition: SIMD2<Double>
         if effectiveStaticMode {
             motion.reset(target)
-            surface.resetNativeFrame(state: snapshot.state)
+            surface.resetNativeFrame(state: renderState)
             visualPosition = target
         } else if resetFollowOnResume {
             motion.reset(target)

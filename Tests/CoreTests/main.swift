@@ -10,6 +10,7 @@ let tests: [(String, () throws -> Void)] = [
     ("Button and link defaults", testButtonAndLinkDefaults),
     ("Theme codec compatibility", testThemeCodec),
     ("Cursor visibility policy", testVisibilityPolicy),
+    ("SnowShot screenshot cursor resolution", testSnowShotScreenshotCursorResolution),
     ("Windows protected shell classification", testProtectedShellRouting),
     ("System cursor scale and snapshot", testSystemCursorAndSnapshot),
     ("Spring motion", testSpringMotion),

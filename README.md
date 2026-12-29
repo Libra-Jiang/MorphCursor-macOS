@@ -115,7 +115,7 @@ open "/Applications/MorphCursor.app"
 
 - `--diagnostics` 输出系统、权限、当前光标分类、全屏 / 系统界面检测与配置路径，不修改设置。
 - `--self-test` 验证更新解析、URL 白名单、配置与当前光标分类。
-- `CoreTests` 覆盖 26 组核心断言；`RenderingTests` 覆盖四预设、全部状态、按压回弹、语义过渡、配色、摇晃寻找、星星与惯性，并生成 PNG 到 `dist/previews/`。
+- `CoreTests` 覆盖 27 组核心断言；`RenderingTests` 覆盖四预设、全部状态、按压回弹、语义过渡、配色、摇晃寻找、星星与惯性，并生成 PNG 到 `dist/previews/`。
 
 更完整的测试矩阵见 [测试计划](docs/TEST_PLAN.md)。
 
@@ -124,7 +124,7 @@ open "/Applications/MorphCursor.app"
 macOS 没有 Windows 的 `SetSystemCursor`、UIAccess、注册表系统指针方案或安全桌面公开接口。本项目的处理方式：
 
 - 通过 `NSCursor.currentSystem` 的图像指纹识别内置光标，用高层级透明覆盖层绘制主题指针，并用 `CGDisplayHideCursor` / `CGDisplayShowCursor` 隐藏与恢复原生光标。
-- 覆盖层不参与屏幕捕获；截图选区内外都持续显示主题指针，截图结果中不会包含该指针。
+- 覆盖层不参与屏幕捕获；截图选区内外都持续显示主题指针，截图结果中不会包含该指针。SnowShot 选区内部的系统移动光标会映射为主题移动指针，其他未知截图光标回退主题箭头。
 - 未知或自定义光标、安全输入、锁屏 / 登录界面回退原生指针。
 - Wait / AppStarting / Help / Up / 自定义对角缩放等无稳定公开常量的状态在预览与试验场中完整可用，实时识别采用公开光标与系统表面检测的最佳努力策略。
 - 全屏检测使用前台应用窗口覆盖整屏的启发式；隐藏菜单栏的非全屏窗口可能被判定为全屏。

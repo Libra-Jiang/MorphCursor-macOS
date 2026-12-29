@@ -1,4 +1,11 @@
-# MorphCursor macOS v1.0.7
+# MorphCursor macOS v1.0.8
+
+## v1.0.8
+
+- **修复 SnowShot 选区内指针消失** 识别 SnowShot 与 SnowShot Mini 的 `1000+` 层级截图窗口；选区内部 `Qt::SizeAllCursor` 是未知的 `16×16` 自定义系统光标，现以已实测指纹映射为主题四向移动指针，其余未知截图光标继续回退主题箭头，不再隐藏覆盖层或切回原生指针。
+- **修复全屏静态模式回退** 全屏或静态主题帧现在以解析后的截图光标状态重置渲染基线，避免 SnowShot 选区内部虽识别为移动指针、首帧却重置回未知箭头。
+- **截图排除保持不变** 覆盖层继续使用 `sharingType = .none`；选区内部、四边、四角与工具栏的覆盖层均保持 onscreen，SnowShot 截图结果仍不包含主题指针。
+- **回归** 新增 SnowShot 应用识别、Mini 识别、已知识别/未知回退与已知缩放状态保留的自动化断言；Core/Rendering 测试和实机选区状态巡检通过。
 
 ## v1.0.7
 
@@ -68,7 +75,7 @@ macOS 没有 Win32 `SetSystemCursor`、UIAccess 或安全桌面的公开等价�
 
 ## 安装
 
-1. 下载 `MorphCursor-1.0.7-macos-arm64.zip` 并解压。
+1. 下载 `MorphCursor-1.0.8-macos-arm64.zip` 并解压。
 2. 将 `MorphCursor.app` 移到 `/Applications`。
 3. 首次打开后，在菜单栏图标中选择“辅助功能与输入监控…”，按提示授权。
 4. 使用 `⌃⌥M` 随时暂停或继续动画；退出菜单项会恢复原生指针。

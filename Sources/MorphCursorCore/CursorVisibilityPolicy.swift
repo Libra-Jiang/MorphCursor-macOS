@@ -1,6 +1,44 @@
 import Foundation
 
 public enum CursorVisibilityPolicy {
+    private static let snowShotBundleIdentifiers: Set<String> = [
+        "com.snowshot.snow_shot",
+        "com.snowshot.snow_shot_mini"
+    ]
+
+    private static let snowShotMoveFingerprints: Set<String> = [
+        "16x16:4dd827193a9a20ff827ce2414d841524d19a8c7217179ff0c9e6417516a84fde"
+    ]
+
+    public static func isSnowShotApplication(
+        bundleIdentifier: String?,
+        ownerName: String?
+    ) -> Bool {
+        let bundle = bundleIdentifier?.lowercased() ?? ""
+        let owner = ownerName?.lowercased() ?? ""
+        return snowShotBundleIdentifiers.contains(bundle)
+            || owner.contains("snow shot")
+            || owner.contains("snowshot")
+    }
+
+    public static func resolveScreenshotCursorState(
+        systemState: CursorState,
+        fingerprint: String?,
+        bundleIdentifier: String?,
+        ownerName: String?
+    ) -> CursorState {
+        guard systemState == .unknown else {
+            return systemState
+        }
+        if isSnowShotApplication(
+            bundleIdentifier: bundleIdentifier,
+            ownerName: ownerName
+        ), let fingerprint, snowShotMoveFingerprints.contains(fingerprint) {
+            return .move
+        }
+        return .arrow
+    }
+
     public static func shouldUseStaticTheme(
         settings: CursorSettings,
         animationEnabled: Bool,

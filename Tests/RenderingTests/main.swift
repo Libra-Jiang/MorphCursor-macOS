@@ -755,6 +755,34 @@ func runInertiaTests() throws {
     print("[PASS] Anchored and radial inertia deform both arrow and dot")
 }
 
+func runResolvedStaticStateTest() throws {
+    let settings = PresetCatalog.create(.vibeMinimal)
+    let surface = CursorSurface(settings: settings)
+    surface.resetNativeFrame(state: .move)
+    surface.updateCursor(
+        at: CGPoint(x: 128, y: 128),
+        state: .move,
+        leftPressed: false,
+        rightPressed: false,
+        deltaSeconds: 1.0 / 60.0,
+        velocity: .zero,
+        framesPerSecond: 60,
+        updateMilliseconds: 0.2
+    )
+    try require(
+        surface.currentState == .move
+            && surface.previousState == .move
+            && surface.transitionProgress == 1,
+        "Resolved static screenshot state regressed to a transition from unknown"
+    )
+    let result = render(surface)
+    try require(
+        result.nonTransparentPixels > 20,
+        "Resolved static screenshot mover rendered empty"
+    )
+    print("[PASS] Resolved static screenshot state keeps the rendered move cursor")
+}
+
 func runAllTests() throws {
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     let outputDirectory = root.appendingPathComponent("dist/previews", isDirectory: true)
@@ -770,6 +798,7 @@ func runAllTests() throws {
     try runFinderTests(outputDirectory: outputDirectory)
     try runAppearanceAndDiagnosticsTests(outputDirectory: outputDirectory)
     try runInertiaTests()
+    try runResolvedStaticStateTest()
     print("[PASS] Rendering test suite completed")
 }
 

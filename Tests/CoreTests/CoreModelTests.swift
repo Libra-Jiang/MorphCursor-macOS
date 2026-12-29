@@ -519,6 +519,91 @@ func testVisibilityPolicy() throws {
     )
 }
 
+func testSnowShotScreenshotCursorResolution() throws {
+    let moveFingerprint =
+        "16x16:4dd827193a9a20ff827ce2414d841524d19a8c7217179ff0c9e6417516a84fde"
+
+    try check(
+        CursorVisibilityPolicy.isSnowShotApplication(
+            bundleIdentifier: "com.snowshot.snow_shot",
+            ownerName: "Snow Shot"
+        ),
+        "SnowShot application"
+    )
+    try check(
+        CursorVisibilityPolicy.isSnowShotApplication(
+            bundleIdentifier: "com.snowshot.snow_shot_mini",
+            ownerName: nil
+        ),
+        "SnowShot Mini application"
+    )
+    try check(
+        CursorVisibilityPolicy.isSnowShotApplication(
+            bundleIdentifier: nil,
+            ownerName: "SnowShot"
+        ),
+        "SnowShot owner fallback"
+    )
+    try check(
+        !CursorVisibilityPolicy.isSnowShotApplication(
+            bundleIdentifier: "com.example.viewer",
+            ownerName: "Preview"
+        ),
+        "unrelated application"
+    )
+
+    try checkEqual(
+        CursorVisibilityPolicy.resolveScreenshotCursorState(
+            systemState: .unknown,
+            fingerprint: moveFingerprint,
+            bundleIdentifier: "com.snowshot.snow_shot",
+            ownerName: "Snow Shot"
+        ),
+        .move,
+        "SnowShot selection move cursor"
+    )
+    try checkEqual(
+        CursorVisibilityPolicy.resolveScreenshotCursorState(
+            systemState: .unknown,
+            fingerprint: moveFingerprint,
+            bundleIdentifier: "com.snowshot.snow_shot_mini",
+            ownerName: nil
+        ),
+        .move,
+        "SnowShot Mini selection move cursor"
+    )
+    try checkEqual(
+        CursorVisibilityPolicy.resolveScreenshotCursorState(
+            systemState: .resizeVertical,
+            fingerprint: moveFingerprint,
+            bundleIdentifier: "com.snowshot.snow_shot",
+            ownerName: "Snow Shot"
+        ),
+        .resizeVertical,
+        "known SnowShot resize cursor preserved"
+    )
+    try checkEqual(
+        CursorVisibilityPolicy.resolveScreenshotCursorState(
+            systemState: .unknown,
+            fingerprint: "16x16:different",
+            bundleIdentifier: "com.snowshot.snow_shot",
+            ownerName: "Snow Shot"
+        ),
+        .arrow,
+        "unknown SnowShot cursor falls back to arrow"
+    )
+    try checkEqual(
+        CursorVisibilityPolicy.resolveScreenshotCursorState(
+            systemState: .unknown,
+            fingerprint: moveFingerprint,
+            bundleIdentifier: "com.apple.screencaptureui",
+            ownerName: "screencapture"
+        ),
+        .arrow,
+        "other screenshot tool falls back to arrow"
+    )
+}
+
 func testProtectedShellRouting() throws {
     for host in ["GameBar", "gamebar", "XboxGameBar"] {
         try check(
